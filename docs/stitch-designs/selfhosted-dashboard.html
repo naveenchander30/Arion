@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>MuSync Self-Hosted Dashboard</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;600;700&amp;family=JetBrains+Mono:wght@500&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "on-tertiary-fixed-variant": "#5d4124",
+                        "outline-variant": "#3b4b37",
+                        "error": "#ffb4ab",
+                        "on-primary-fixed-variant": "#00530e",
+                        "primary-fixed-dim": "#00e639",
+                        "on-secondary-container": "#b7b5b4",
+                        "primary-fixed": "#72ff70",
+                        "on-surface": "#e5e2e1",
+                        "error-container": "#93000a",
+                        "secondary-fixed": "#e5e2e1",
+                        "surface-variant": "#353534",
+                        "surface-container": "#201f1f",
+                        "on-secondary": "#313030",
+                        "inverse-on-surface": "#313030",
+                        "surface-container-high": "#2a2a2a",
+                        "tertiary-container": "#ffd5ae",
+                        "on-primary": "#003907",
+                        "on-error-container": "#ffdad6",
+                        "surface-container-lowest": "#0e0e0e",
+                        "surface-dim": "#131313",
+                        "on-tertiary": "#442b10",
+                        "on-background": "#e5e2e1",
+                        "outline": "#84967e",
+                        "primary-container": "#00ff41",
+                        "on-tertiary-container": "#7a5b3c",
+                        "on-secondary-fixed-variant": "#474746",
+                        "tertiary": "#fff8f4",
+                        "primary": "#ebffe2",
+                        "surface-bright": "#3a3939",
+                        "surface-tint": "#00e639",
+                        "on-primary-container": "#007117",
+                        "secondary-container": "#474746",
+                        "inverse-primary": "#006e16",
+                        "inverse-surface": "#e5e2e1",
+                        "on-primary-fixed": "#002203",
+                        "on-secondary-fixed": "#1c1b1b",
+                        "background": "#131313",
+                        "surface-container-low": "#1c1b1b",
+                        "on-error": "#690005",
+                        "surface-container-highest": "#353534",
+                        "on-surface-variant": "#b9ccb2",
+                        "tertiary-fixed": "#ffdcbd",
+                        "tertiary-fixed-dim": "#e7bf99",
+                        "secondary-fixed-dim": "#c8c6c5",
+                        "secondary": "#c8c6c5",
+                        "surface": "#131313",
+                        "on-tertiary-fixed": "#2c1701"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "xs": "4px",
+                        "lg": "24px",
+                        "md": "16px",
+                        "gutter": "16px",
+                        "xl": "40px",
+                        "container-max": "1440px",
+                        "sm": "8px",
+                        "unit": "4px"
+                    },
+                    "fontFamily": {
+                        "display": [
+                            "Geist"
+                        ],
+                        "headline-lg": [
+                            "Geist"
+                        ],
+                        "label-caps": [
+                            "Geist"
+                        ],
+                        "body-lg": [
+                            "Geist"
+                        ],
+                        "code-sm": [
+                            "JetBrains Mono"
+                        ],
+                        "headline-md": [
+                            "Geist"
+                        ],
+                        "headline-lg-mobile": [
+                            "Geist"
+                        ],
+                        "body-sm": [
+                            "Geist"
+                        ]
+                    },
+                    "fontSize": {
+                        "display": [
+                            "48px",
+                            {
+                                "lineHeight": "1.1",
+                                "letterSpacing": "-0.04em",
+                                "fontWeight": "700"
+                            }
+                        ],
+                        "headline-lg": [
+                            "32px",
+                            {
+                                "lineHeight": "1.2",
+                                "letterSpacing": "-0.02em",
+                                "fontWeight": "600"
+                            }
+                        ],
+                        "label-caps": [
+                            "11px",
+                            {
+                                "lineHeight": "1",
+                                "letterSpacing": "0.1em",
+                                "fontWeight": "700"
+                            }
+                        ],
+                        "body-lg": [
+                            "16px",
+                            {
+                                "lineHeight": "1.6",
+                                "fontWeight": "400"
+                            }
+                        ],
+                        "code-sm": [
+                            "12px",
+                            {
+                                "lineHeight": "1.4",
+                                "letterSpacing": "0.02em",
+                                "fontWeight": "500"
+                            }
+                        ],
+                        "headline-md": [
+                            "20px",
+                            {
+                                "lineHeight": "1.4",
+                                "fontWeight": "600"
+                            }
+                        ],
+                        "headline-lg-mobile": [
+                            "24px",
+                            {
+                                "lineHeight": "1.2",
+                                "fontWeight": "600"
+                            }
+                        ],
+                        "body-sm": [
+                            "14px",
+                            {
+                                "lineHeight": "1.5",
+                                "fontWeight": "400"
+                            }
+                        ]
+                    }
+                },
+            },
+        }
+    </script>
+<style>
+        body {
+            background-color: #000000; /* Pure black foundation */
+            color: theme('colors.on-background');
+        }
+        
+        /* Level 1 Cards/Sections */
+        .tech-card {
+            background-color: #0A0A0A;
+            border: 1px solid #1A1A1A;
+        }
+
+        /* Active State Glow */
+        .glow-active {
+            box-shadow: 0px 0px 12px rgba(0, 255, 65, 0.15);
+        }
+
+        /* Pulse Animation */
+        @keyframes pulse-green {
+            0% { box-shadow: 0 0 0 0 rgba(0, 255, 65, 0.7); }
+            70% { box-shadow: 0 0 0 6px rgba(0, 255, 65, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(0, 255, 65, 0); }
+        }
+        .pulse-animation-on-status-dot {
+            animation: pulse-green 2s infinite;
+        }
+
+        /* Custom Scrollbar for dark theme */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0A0A0A;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1A1A1A;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #333333;
+        }
+        
+        /* Table hover */
+        .tech-table-row:hover {
+            background-color: #0A0A0A;
+        }
+    </style>
+</head>
+<body class="flex h-screen overflow-hidden antialiased font-display text-body-lg">
+<!-- SideNavBar -->
+<nav class="hidden md:flex flex-col h-screen w-64 border-r border-[#1A1A1A] bg-background py-md flex-shrink-0 z-20">
+<!-- Brand Header -->
+<div class="px-md mb-xl flex items-center gap-sm">
+<span class="material-symbols-outlined text-primary-container text-display" style="font-size: 32px; font-variation-settings: 'FILL' 1;">
+                graphic_eq
+            </span>
+<div>
+<h1 class="font-display text-headline-md font-bold text-primary-container tracking-tight">MuSync</h1>
+<p class="font-code-sm text-code-sm text-secondary">V1.0.4-Alpha</p>
+</div>
+</div>
+<!-- Navigation Links -->
+<ul class="flex-1 px-sm space-y-unit">
+<li>
+<a class="flex items-center gap-md px-md py-sm text-primary-container border-l-2 border-primary-container bg-surface-container-high cursor-pointer active:opacity-80 transition-colors duration-200" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">dashboard</span>
+<span class="font-display text-body-lg">Dashboard</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-md px-md py-sm text-secondary hover:text-primary-container hover:bg-surface-container-low transition-colors duration-200 cursor-pointer active:opacity-80" href="#">
+<span class="material-symbols-outlined">sync</span>
+<span class="font-display text-body-lg">Sync</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-md px-md py-sm text-secondary hover:text-primary-container hover:bg-surface-container-low transition-colors duration-200 cursor-pointer active:opacity-80" href="#">
+<span class="material-symbols-outlined">schedule</span>
+<span class="font-display text-body-lg">Scheduler</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-md px-md py-sm text-secondary hover:text-primary-container hover:bg-surface-container-low transition-colors duration-200 cursor-pointer active:opacity-80" href="#">
+<span class="material-symbols-outlined">rule</span>
+<span class="font-display text-body-lg">Mismatch Review</span>
+</a>
+</li>
+<li>
+<a class="flex items-center gap-md px-md py-sm text-secondary hover:text-primary-container hover:bg-surface-container-low transition-colors duration-200 cursor-pointer active:opacity-80" href="#">
+<span class="material-symbols-outlined">settings</span>
+<span class="font-display text-body-lg">Settings</span>
+</a>
+</li>
+</ul>
+<!-- System Status Footer -->
+<div class="px-md mt-auto pt-lg border-t border-[#1A1A1A]">
+<div class="flex items-center gap-sm text-secondary">
+<div class="w-2 h-2 rounded-full bg-primary-container pulse-animation-on-status-dot"></div>
+<span class="font-code-sm text-code-sm uppercase tracking-wider">System Online</span>
+</div>
+</div>
+</nav>
+<!-- Main Content Area -->
+<main class="flex-1 flex flex-col h-screen overflow-hidden bg-background relative">
+<!-- TopAppBar -->
+<header class="flex justify-between items-center w-full px-lg py-sm h-16 docked full-width top-0 border-b border-[#1A1A1A] bg-background z-10 flex-shrink-0">
+<div class="flex items-center gap-md">
+<div class="w-2 h-2 rounded-full bg-primary-container pulse-animation-on-status-dot"></div>
+<h2 class="font-display text-label-caps text-primary-container">Self-Hosted Instance</h2>
+</div>
+<div class="flex items-center gap-md text-secondary">
+<button class="hover:text-primary-container transition-colors pulse-animation-on-status-dot p-sm rounded-full hover:bg-surface-container-low">
+<span class="material-symbols-outlined">sensors</span>
+</button>
+</div>
+</header>
+<!-- Scrollable Canvas -->
+<div class="flex-1 overflow-y-auto p-lg md:p-xl">
+<div class="max-w-[1440px] mx-auto">
+<!-- Bento Grid Layout -->
+<div class="grid grid-cols-1 md:grid-cols-12 gap-gutter">
+<!-- 1. Active Sync Track Panel (Prominent) -->
+<div class="md:col-span-8 lg:col-span-9 tech-card glow-active p-lg flex flex-col md:flex-row gap-lg items-center relative overflow-hidden">
+<!-- Abstract Tech Background Element -->
+<div class="absolute right-0 top-0 w-1/2 h-full opacity-5 pointer-events-none" style="background-image: radial-gradient(circle at top right, #00FF41, transparent 70%);"></div>
+<div class="w-48 h-48 flex-shrink-0 border border-[#1A1A1A] p-xs bg-[#050505]">
+<img alt="Currently syncing album artwork" class="w-full h-full object-cover grayscale opacity-80 hover:grayscale-0 hover:opacity-100 transition-all duration-500" src="https://lh3.googleusercontent.com/aida/AP1WRLusnwdSJeoAZzfnPjg9cq1HakXf90bTwVBwxkLhoPle-waAlaaXmey6y8DkGJGUYzQjLa9C-slKAv6WVkg2m-gHiBd5AogK6ziYZeobtSkJK5k46xiYrs_E2bb-mRdaajsYdS2fG_9JW77JcvPoR0SmWLR2SnqO4EG-qxorZaywzzQYj_svz461zKQ0cIgEFkuZqq-SZgULONMFp37CZSU4zmnsbHqTri_s2Uzj6I3xQFg4x6OvwmsVu20"/>
+</div>
+<div class="flex-1 w-full space-y-md z-10">
+<div>
+<h3 class="font-display text-label-caps text-secondary mb-xs tracking-[0.2em] uppercase">Active Sync Stream</h3>
+<div class="font-display text-headline-lg font-bold text-primary truncate">Stellar Drift - Neon Odyssey</div>
+<div class="font-code-sm text-code-sm text-secondary mt-xs flex items-center gap-sm">
+<span class="text-primary-container">ID: 8F92A-X9</span>
+<span>|</span>
+<span>FLAC 24-bit/96kHz</span>
+<span>|</span>
+<span class="flex items-center gap-xs"><span class="material-symbols-outlined text-[14px]">bolt</span> 3.2 MB/s</span>
+</div>
+</div>
+<!-- Progress Area -->
+<div class="space-y-sm pt-sm">
+<div class="flex justify-between font-code-sm text-code-sm text-secondary">
+<span>Resolving Metadata...</span>
+<span class="text-primary-container">68%</span>
+</div>
+<div class="h-2 w-full bg-[#0A0A0A] border border-[#1A1A1A] relative overflow-hidden">
+<div class="absolute top-0 left-0 h-full bg-primary-container w-[68%] transition-all duration-500 ease-out">
+<!-- Scanline effect on progress bar -->
+<div class="absolute inset-0 bg-[linear-gradient(90deg,transparent_0%,rgba(255,255,255,0.4)_50%,transparent_100%)] w-[200%] animate-[slide_2s_linear_infinite]"></div>
+</div>
+</div>
+<div class="flex justify-between font-code-sm text-code-sm text-[#474746]">
+<span>Spotify (Source)</span>
+<span>Apple Music (Target)</span>
+</div>
+</div>
+</div>
+</div>
+<!-- 2. Stats Card (Total Tracks) -->
+<div class="md:col-span-4 lg:col-span-3 tech-card p-lg flex flex-col justify-between relative group">
+<div class="absolute top-0 right-0 p-sm opacity-20 group-hover:opacity-100 transition-opacity">
+<span class="material-symbols-outlined text-primary-container text-[48px]">database</span>
+</div>
+<div>
+<h3 class="font-display text-label-caps text-secondary mb-lg tracking-[0.2em] uppercase">Total Tracks Synced</h3>
+<div class="font-code-sm text-display text-primary-container tracking-tighter">
+                                145,282
+                            </div>
+</div>
+<div class="mt-xl pt-sm border-t border-[#1A1A1A] flex justify-between items-center">
+<span class="font-code-sm text-code-sm text-secondary">Storage Model</span>
+<span class="font-code-sm text-code-sm text-primary px-sm py-[2px] border border-primary-container bg-primary-container/10 rounded-sm">Unlimited Local</span>
+</div>
+</div>
+<!-- 3. Host System Resources -->
+<div class="md:col-span-12 lg:col-span-4 tech-card p-lg space-y-md">
+<div class="flex justify-between items-center border-b border-[#1A1A1A] pb-sm mb-md">
+<h3 class="font-display text-label-caps text-secondary tracking-[0.2em] uppercase">Host Resources</h3>
+<span class="material-symbols-outlined text-secondary text-[16px]">memory</span>
+</div>
+<!-- CPU -->
+<div class="space-y-xs">
+<div class="flex justify-between font-code-sm text-code-sm">
+<span class="text-secondary">CPU Load (Threadripper)</span>
+<span class="text-primary">24%</span>
+</div>
+<div class="h-1 w-full bg-[#0A0A0A]"><div class="h-full bg-primary-container w-[24%]"></div></div>
+</div>
+<!-- RAM -->
+<div class="space-y-xs">
+<div class="flex justify-between font-code-sm text-code-sm">
+<span class="text-secondary">RAM (ECC)</span>
+<span class="text-primary">12.8 / 64 GB</span>
+</div>
+<div class="h-1 w-full bg-[#0A0A0A]"><div class="h-full bg-primary-container w-[20%]"></div></div>
+</div>
+<!-- DB -->
+<div class="space-y-xs">
+<div class="flex justify-between font-code-sm text-code-sm">
+<span class="text-secondary">SQLite DB Size</span>
+<span class="text-primary">2.4 GB</span>
+</div>
+<div class="h-1 w-full bg-[#0A0A0A]"><div class="h-full bg-primary-container w-[45%]"></div></div>
+</div>
+<!-- Workers Grid -->
+<div class="pt-sm mt-sm border-t border-[#1A1A1A]">
+<span class="font-code-sm text-code-sm text-secondary block mb-xs">Active Workers</span>
+<div class="grid grid-cols-4 gap-xs">
+<div class="h-8 border border-primary-container bg-primary-container/20 flex items-center justify-center pulse-animation-on-status-dot"><span class="font-code-sm text-code-sm text-primary-container">W1</span></div>
+<div class="h-8 border border-primary-container bg-primary-container/20 flex items-center justify-center"><span class="font-code-sm text-code-sm text-primary-container">W2</span></div>
+<div class="h-8 border border-primary-container bg-primary-container/20 flex items-center justify-center"><span class="font-code-sm text-code-sm text-primary-container">W3</span></div>
+<div class="h-8 border border-primary-container bg-primary-container/20 flex items-center justify-center"><span class="font-code-sm text-code-sm text-primary-container">W4</span></div>
+</div>
+</div>
+</div>
+<!-- 4. Sync History -->
+<div class="md:col-span-12 lg:col-span-8 tech-card overflow-hidden flex flex-col">
+<div class="flex justify-between items-center border-b border-[#1A1A1A] p-lg pb-sm">
+<h3 class="font-display text-label-caps text-secondary tracking-[0.2em] uppercase">Sync Telemetry Log</h3>
+<button class="font-code-sm text-code-sm text-primary-container hover:underline">View All Logs</button>
+</div>
+<div class="overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="border-b border-[#1A1A1A] font-display text-label-caps text-secondary bg-[#050505]">
+<th class="p-sm pl-lg font-normal tracking-wider w-12">Art</th>
+<th class="p-sm font-normal tracking-wider">Track Data</th>
+<th class="p-sm font-normal tracking-wider">Route</th>
+<th class="p-sm font-normal tracking-wider">Timestamp</th>
+<th class="p-sm pr-lg font-normal tracking-wider text-right">Status</th>
+</tr>
+</thead>
+<tbody class="font-code-sm text-code-sm text-secondary">
+<!-- Row 1 -->
+<tr class="border-b border-[#0A0A0A] tech-table-row transition-colors">
+<td class="p-sm pl-lg">
+<div class="w-8 h-8 bg-[#1A1A1A] overflow-hidden border border-[#333333]">
+<img alt="Abstract album art cover featuring glowing geometric shapes." class="w-full h-full object-cover grayscale opacity-70" data-alt="A detailed, high-fidelity abstract digital artwork serving as album art. It features glowing, minimalist geometric shapes like sharp triangles and perfect circles suspended in a pitch-black void. The lighting is harsh and directional, emphasizing deep shadows and bright, neon-green highlights that perfectly match a dark-mode, high-tech terminal aesthetic. The mood is clinical and precise." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCSFDwH8dbnCydq19RwxlEhENsPAG1vjF5yV5iGA7RHAHZ9ItAvCwbDHOxrPfZExatGb8C7NT7dGqQJ6ar7IrzgLxTHHM7Xmpv8Ft43XpYyBoqnT33aDLjcxTDlLzWTfYD4xU6cLcMyTc8Rruzh69sbtRpsIeWNJ4Zo4jrLBI0X62UTm8YwPUFEnIZ34_7wm4g6TJ41U0l-JWusAel0iNdrvaSfVq09XmTnGUU9LMiD6ycQOVoriftgDsN0CSg3T1kT1VNUPeMHGWA"/>
+</div>
+</td>
+<td class="p-sm">
+<div class="text-primary truncate max-w-[200px]">Midnight City</div>
+<div class="text-[#474746] text-[10px]">M83</div>
+</td>
+<td class="p-sm">
+<div class="flex items-center gap-xs">
+<span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+<span>Apple</span>
+</div>
+</td>
+<td class="p-sm text-[#474746]">14:22:05.112</td>
+<td class="p-sm pr-lg text-right">
+<span class="text-primary-container border border-primary-container/30 bg-primary-container/10 px-xs py-[2px] rounded-sm">SUCCESS</span>
+</td>
+</tr>
+<!-- Row 2 -->
+<tr class="border-b border-[#0A0A0A] tech-table-row transition-colors">
+<td class="p-sm pl-lg">
+<div class="w-8 h-8 bg-[#1A1A1A] overflow-hidden border border-[#333333]">
+<img alt="Abstract dark textured album art." class="w-full h-full object-cover grayscale opacity-70" data-alt="A macro photograph of an intensely dark, textured surface serving as an album cover thumbnail. It looks like polished obsidian or dark brushed metal, reflecting minimal light. Small, sharp specks of vibrant, high-contrast neon green are sparsely scattered across the surface, reinforcing a technical, low-light aesthetic. The atmosphere is dense, industrial, and heavy." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAY9Pvkcx6aXx1HWoxZANUqkFRosXX2_4c31pi8u9LcrzYWwsTXcmQQ_g0iz4IKfWkZDIeW2-pwiDSZRfNja5DffgdyTqt0-wPLMJ5lOpbQZr-H_JKvln-9yGf7tKrymg92mNtdQX7CQkM70MhZ4HcFAo93zO44mewjj7pjPl0zXguSycSuHxIvqtP0LDp7F1FG73Yfs1yld0d0q1LRiOZEHGYPWt0wHsXts_NfM7MOINxmUEbB0EItw7pbjyx-a-qmHGYxzx1saic"/>
+</div>
+</td>
+<td class="p-sm">
+<div class="text-primary truncate max-w-[200px]">Resonance</div>
+<div class="text-[#474746] text-[10px]">HOME</div>
+</td>
+<td class="p-sm">
+<div class="flex items-center gap-xs">
+<span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+<span>Tidal</span>
+</div>
+</td>
+<td class="p-sm text-[#474746]">14:21:45.001</td>
+<td class="p-sm pr-lg text-right">
+<span class="text-primary-container border border-primary-container/30 bg-primary-container/10 px-xs py-[2px] rounded-sm">SUCCESS</span>
+</td>
+</tr>
+<!-- Row 3 Error -->
+<tr class="border-b border-[#0A0A0A] tech-table-row transition-colors bg-[#1A0505]">
+<td class="p-sm pl-lg">
+<div class="w-8 h-8 bg-[#1A1A1A] overflow-hidden border border-error/50">
+<span class="material-symbols-outlined text-error m-1 text-[20px]">broken_image</span>
+</div>
+</td>
+<td class="p-sm">
+<div class="text-error truncate max-w-[200px]">Unknown Track 4</div>
+<div class="text-error/70 text-[10px]">ISRC Mismatch</div>
+</td>
+<td class="p-sm">
+<div class="flex items-center gap-xs text-error/70">
+<span class="material-symbols-outlined text-[14px]">close</span>
+<span>Local</span>
+</div>
+</td>
+<td class="p-sm text-error/70">14:15:12.884</td>
+<td class="p-sm pr-lg text-right">
+<span class="text-error border border-error/30 bg-error/10 px-xs py-[2px] rounded-sm">FAILED</span>
+</td>
+</tr>
+<!-- Row 4 -->
+<tr class="tech-table-row transition-colors">
+<td class="p-sm pl-lg">
+<div class="w-8 h-8 bg-[#1A1A1A] overflow-hidden border border-[#333333]">
+<img alt="Code stream graphic." class="w-full h-full object-cover grayscale opacity-70" data-alt="A stylized digital representation of data streams, ideal for a technical interface. Vertical lines of faint, glowing green text descend against an absolute black background, reminiscent of classic terminal matrix visuals but highly refined and subtle. The focus is sharp on the center, fading into the dark edges, creating a sense of deep system processing." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAbOBhP1tItUi_dS_iuxgjR7m79kOpkxdIpN3Yuu24BcBqxmHEqRrQJRS6w_Y3udwjNv-NtEwIJsssjHxvx5vMrMEYjw6Ri3m7yeqn_exsVCGW3Duu7cW1aws18cRaKPEGd6F8CnwyxPf8hlqNo62rt22YV6xHg79ynUihKhZUPUYH8CPZPxaHgavflv8EQhUo1lvVCYr6ERiisZY7taBLXtFIJdDubiOcL6VzxiAvdibwQe5B22O60TDMGX19mXTSKsJlrua97720"/>
+</div>
+</td>
+<td class="p-sm">
+<div class="text-primary truncate max-w-[200px]">Nightcall</div>
+<div class="text-[#474746] text-[10px]">Kavinsky</div>
+</td>
+<td class="p-sm">
+<div class="flex items-center gap-xs">
+<span class="material-symbols-outlined text-[14px]">arrow_forward</span>
+<span>Spotify</span>
+</div>
+</td>
+<td class="p-sm text-[#474746]">14:10:02.331</td>
+<td class="p-sm pr-lg text-right">
+<span class="text-primary-container border border-primary-container/30 bg-primary-container/10 px-xs py-[2px] rounded-sm">SUCCESS</span>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</div> <!-- End Grid -->
+</div>
+</div>
+</main>
+<style>
+        @keyframes slide {
+            from { transform: translateX(-100%); }
+            to { transform: translateX(50%); }
+        }
+    </style>
+</body></html>
