@@ -14,3 +14,8 @@ RapidFuzz==3.6.1
 PyJWT==2.8.0
 python-slugify==8.0.1
 google-auth-oauthlib==1.2.0
+Flask-Migrate==4.0.5
+celery==5.3.6
+redis==5.0.1
+hvac==2.4.0
+Pillow==12.2.0

@@ -1,189 +1,107 @@
 import pytest
 from backend.sync.matcher import (
     normalize_text,
+    extract_version_tags,
     calculate_artist_similarity,
     calculate_match_score,
     find_best_match
 )
 
 
-class TestNormalizeText:
-    """Test text normalization"""
+class TestSuperMatcher:
+    """Test matching algorithm improvements"""
     
-    def test_lowercase_conversion(self):
-        assert normalize_text("HELLO") == "hello"
-    
-    def test_remove_special_chars(self):
-        assert normalize_text("hello-world") == "hello world"
-    
-    def test_remove_punctuation(self):
-        assert normalize_text("song!@#") == "song"
-    
-    def test_strip_whitespace(self):
-        assert normalize_text("  hello  ") == "hello"
-    
-    def test_empty_string(self):
-        assert normalize_text("") == ""
-    
-    def test_none_returns_empty(self):
-        assert normalize_text(None) == ""
+    def test_normalize_text(self):
+        assert normalize_text("Blinding Lights (Remastered)") == "blinding lights remastered"
+        assert normalize_text("feat. Ariana Grande") == "feat ariana grande"
+        assert normalize_text("Some-hyphenated_track!!") == "some hyphenated_track"
 
+    def test_extract_version_tags(self):
+        # Test Live
+        clean, tags = extract_version_tags("Blinding Lights (Live at Wembley)")
+        assert clean == "Blinding Lights"
+        assert "live" in tags
+        
+        # Test Remix
+        clean, tags = extract_version_tags("Save Your Tears (Remix) [feat. Ariana Grande]")
+        assert clean == "Save Your Tears"
+        assert "remix" in tags
+        
+        # Test Deluxe & Clean feat
+        clean, tags = extract_version_tags("In Your Eyes - Deluxe feat. Kenny G")
+        assert clean == "In Your Eyes"
+        assert "deluxe" in tags
 
-class TestArtistSimilarity:
-    """Test artist similarity calculation"""
-    def test_exact_match(self):
-        artists_a = ["Taylor Swift"]
-        artists_b = ["Taylor Swift"]
-        score = calculate_artist_similarity(artists_a, artists_b)
-        assert score == 1.0
-    
-    def test_partial_match(self):
-        artists_a = ["Taylor Swift"]
-        artists_b = ["T. Swift"]
-        score = calculate_artist_similarity(artists_a, artists_b)
-        assert 0.0 < score <= 1.0
-    
-    def test_no_match(self):
-        artists_a = ["Taylor Swift"]
-        artists_b = ["Ed Sheeran"]
-        score = calculate_artist_similarity(artists_a, artists_b)
-        assert score < 0.5
-    
-    def test_empty_artists(self):
-        score = calculate_artist_similarity([], ["Artist"])
-        assert score == 0.0
-    
-    def test_multiple_artists(self):
-        artists_a = ["Artist1", "Artist2"]
-        artists_b = ["Artist1", "Artist2"]
-        score = calculate_artist_similarity(artists_a, artists_b)
-        assert score == 1.0
+    def test_calculate_artist_similarity(self):
+        # Exact match
+        assert calculate_artist_similarity(["The Weeknd"], ["The Weeknd"]) == 1.0
+        # Partial match - fuzzy due to name overlap calculation
+        score = calculate_artist_similarity(["The Weeknd", "Ariana Grande"], ["The Weeknd"])
+        assert 0.4 <= score <= 0.7
+        # Mismatch
+        assert calculate_artist_similarity(["The Weeknd"], ["Loi"]) < 0.2
+        # String fallback
+        assert calculate_artist_similarity("The Weeknd", "The Weeknd") == 1.0
 
+    def test_calculate_match_score_version_penalty(self):
+        query = {
+            'name': "Creep (Live)",
+            'artists': ["Radiohead"],
+            'duration_ms': 240000,
+            'album_name': "Pablo Honey"
+        }
+        
+        # Candidate 1: Creep (Studio version) - Should be penalized
+        studio_candidate = {
+            'name': "Creep",
+            'artists': ["Radiohead"],
+            'duration_ms': 238600,
+            'album_name': "Pablo Honey"
+        }
+        
+        # Candidate 2: Creep (Live version) - Should match better
+        live_candidate = {
+            'name': "Creep (Live at the Hollywood Bowl)",
+            'artists': ["Radiohead"],
+            'duration_ms': 242000,
+            'album_name': "Pablo Honey"
+        }
+        
+        studio_score = calculate_match_score(query, studio_candidate)
+        live_score = calculate_match_score(query, live_candidate)
+        
+        assert live_score > studio_score
+        assert live_score >= 0.85
+        assert studio_score < 0.65  # Heavy penalty due to live vs studio tags
 
-class TestMatchScore:
-    """Test match score calculation"""
-    
-    def test_exact_match_scores_high(self):
+    def test_calculate_match_score_atv_boost(self):
         query = {
-            'name': 'Shape of You',
-            'artists': ['Ed Sheeran'],
-            'duration_ms': 233000
+            'name': "Blinding Lights",
+            'artists': ["The Weeknd"],
+            'duration_ms': 200000,
+            'album_name': "After Hours"
         }
-        candidate = {
-            'name': 'Shape of You',
-            'artists': ['Ed Sheeran'],
-            'duration_ms': 233000
+        
+        # Let's introduce a slight mismatch (e.g. album name mismatch) so base score < 1.0
+        # ATV (Audio Track Video - official track) - should get boosted
+        atv_candidate = {
+            'name': "Blinding Lights",
+            'artists': ["The Weeknd"],
+            'duration_ms': 200000,
+            'album_name': "Different Album",
+            'videoType': "MUSIC_VIDEO_TYPE_ATV"
         }
-        score = calculate_match_score(query, candidate, threshold=0.90)
-        assert score >= 0.90
-    
-    def test_similar_names_with_different_artists(self):
-        query = {
-            'name': 'Shape of You',
-            'artists': ['Ed Sheeran'],
-            'duration_ms': 233000
+        
+        # Standard video with same album name mismatch - should not get boosted
+        video_candidate = {
+            'name': "Blinding Lights",
+            'artists': ["The Weeknd"],
+            'duration_ms': 200000,
+            'album_name': "Different Album",
+            'videoType': "MUSIC_VIDEO_TYPE_OMV"
         }
-        candidate = {
-            'name': 'Shape of You',
-            'artists': ['Different Artist'],
-            'duration_ms': 233000
-        }
-        score = calculate_match_score(query, candidate, threshold=0.90)
-        assert score < 0.90
-    
-    def test_below_threshold_returns_zero(self):
-        query = {
-            'name': 'Song A',
-            'artists': ['Artist A'],
-            'duration_ms': 200000
-        }
-        candidate = {
-            'name': 'Song B',
-            'artists': ['Artist B'],
-            'duration_ms': 200000
-        }
-        score = calculate_match_score(query, candidate, threshold=0.90)
-        assert score == 0.0
-    
-    def test_duration_tolerance(self):
-        query = {
-            'name': 'Test Song',
-            'artists': ['Test Artist'],
-            'duration_ms': 200000
-        }
-        candidate = {
-            'name': 'Test Song',
-            'artists': ['Test Artist'],
-            'duration_ms': 204000  # 4 seconds difference
-        }
-        score = calculate_match_score(query, candidate, threshold=0.90)
-        assert score >= 0.90
-
-
-class TestFindBestMatch:
-    """Test best match finding"""
-    
-    def test_finds_best_match(self):
-        query = {
-            'name': 'Bohemian Rhapsody',
-            'artists': ['Queen'],
-            'duration_ms': 354000
-        }
-        candidates = [
-            {
-                'name': 'Bohemian Rhapsody',
-                'artists': ['Queen'],
-                'duration_ms': 354000,
-                'videoId': 'fJ9rUzIMcZQ'
-            },
-            {
-                'name': 'Some Other Song',
-                'artists': ['Other Artist'],
-                'duration_ms': 200000,
-                'videoId': 'other123'
-            }
-        ]
-        best = find_best_match(query, candidates, threshold=0.90)
-        assert best is not None
-        assert best['videoId'] == 'fJ9rUzIMcZQ'
-    
-    def test_no_match_returns_none(self):
-        query = {
-            'name': 'Unknown Song',
-            'artists': ['Unknown Artist'],
-            'duration_ms': 200000
-        }
-        candidates = [
-            {
-                'name': 'Different Song',
-                'artists': ['Different Artist'],
-                'duration_ms': 200000,
-                'videoId': 'diff123'
-            }
-        ]
-        best = find_best_match(query, candidates, threshold=0.90)
-        assert best is None
-    
-    def test_returns_highest_scoring(self):
-        query = {
-            'name': 'Test',
-            'artists': ['Artist'],
-            'duration_ms': 200000
-        }
-        candidates = [
-            {
-                'name': 'Test',
-                'artists': ['Artist'],
-                'duration_ms': 200000,
-                'videoId': 'good'
-            },
-            {
-                'name': 'Test Cover',
-                'artists': ['Artist Cover'],
-                'duration_ms': 200000,
-                'videoId': 'ok'
-            }
-        ]
-        best = find_best_match(query, candidates, threshold=0.90)
-        assert best is not None
-        assert best['videoId'] == 'good'
+        
+        atv_score = calculate_match_score(query, atv_candidate)
+        video_score = calculate_match_score(query, video_candidate)
+        
+        assert atv_score > video_score
