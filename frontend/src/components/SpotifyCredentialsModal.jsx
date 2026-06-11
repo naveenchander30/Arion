@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { endpoints } from '../api'
+import { endpoints, API_BASE } from '../api'
 
 export default function SpotifyCredentialsModal({ isOpen, onClose, onAuthorize }) {
   const [clientId, setClientId] = useState('')
@@ -170,10 +170,9 @@ export default function SpotifyCredentialsModal({ isOpen, onClose, onAuthorize }
                   <span className="font-bold text-white">2.</span> Click <strong>"Create App"</strong>. Enter <code>MuSync</code> for both the name and description.
                 </div>
                 <div>
-                  <span className="font-bold text-white">3.</span> Add the following <strong>Redirect URIs</strong> inside your Spotify App settings:
-                  <div className="mt-unit-2 space-y-unit-1 font-mono text-[10px] bg-black/40 p-unit-2 border border-outline-variant">
-                    <div>http://localhost:5001/auth/spotify/callback</div>
-                    <div>https://musync.chander.me/auth/spotify/callback</div>
+                  <span className="font-bold text-white">3.</span> Add the following <strong>Redirect URI</strong> inside your Spotify App settings:
+                  <div className="mt-unit-2 space-y-unit-1 font-mono text-[10px] bg-black/40 p-unit-2 border border-outline-variant select-all">
+                    <div>{API_BASE ? `${API_BASE.replace(/\/$/, '')}/auth/spotify/callback` : 'http://localhost:5001/auth/spotify/callback'}</div>
                   </div>
                 </div>
                 <div>

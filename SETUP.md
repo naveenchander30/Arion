@@ -117,15 +117,85 @@ Open your browser: `http://localhost:5001`
 | `BATCH_PROCESS_SIZE` | No | Tracks per batch (default: 20) |
 | `MAX_CONCURRENT_WORKERS` | No | Concurrent workers (default: 5) |
 
-### Production Deployment
+## Production Deployment (SaaS: Vercel + Render + Neon + Upstash)
 
-For production, update `AUTH_BASE_URL` to your domain:
+This guide walks you through a completely free-tier production deployment using:
+* **Vercel** for the React frontend (instant loading, global Edge CDN).
+* **Render** (Free Web Service) for the Flask API server and Celery background tasks running in a single container.
+* **Neon** (Free PostgreSQL database).
+* **Upstash** (Free forever Redis database for task queuing and sliding window rate limits).
 
-```bash
-AUTH_BASE_URL=https://musync.yourdomain.com
-```
+### Step A: Setup Neon Database
+1. Sign up at [Neon.tech](https://neon.tech).
+2. Create a new project named `musync`.
+3. In the Neon dashboard, copy your **Connection String** (use the `psql` or standard URI option under the dropdown). It will look like this:
+   `postgresql://alex:password@ep-cool-rain-123456.us-east-2.aws.neon.tech/neondb?sslmode=require`
+   *(Replace `postgresql://` with `postgresql+psycopg://` in your Render configuration for driver compatibility).*
 
-And update OAuth redirect URIs in both Spotify and Google consoles to match.
+### Step B: Setup Upstash Redis
+1. Sign up at [Upstash](https://upstash.com).
+2. Create a new Redis Database named `musync-redis`.
+3. Select your preferred region.
+4. Copy the **Redis URL** from the database dashboard. It will look like this:
+   `redis://default:password@us1-cool-redis-12345.upstash.io:34567`
+
+### Step C: Setup Render Backend API
+1. Sign up at [Render.com](https://render.com).
+2. Click **New +** > **Web Service**.
+3. Connect your GitHub repository.
+4. Set the following settings:
+   * **Name:** `musync-backend`
+   * **Language:** `Docker`
+   * **Instance Type:** `Free`
+5. In **Advanced**, add the following **Environment Variables**:
+   * `DATABASE_URL` = `postgresql+psycopg://alex:password@ep-cool-rain-123456.us-east-2.aws.neon.tech/neondb?sslmode=require` *(from Step A)*
+   * `REDIS_URL` = `redis://default:password@us1-cool-redis-12345.upstash.io:34567` *(from Step B)*
+   * `CELERY_BROKER_URL` = `redis://default:password@us1-cool-redis-12345.upstash.io:34567`
+   * `CELERY_RESULT_BACKEND` = `redis://default:password@us1-cool-redis-12345.upstash.io:34567`
+   * `SPOTIFY_CLIENT_ID` = `your_spotify_client_id` *(from Step E)*
+   * `SPOTIFY_CLIENT_SECRET` = `your_spotify_client_secret`
+   * `GOOGLE_OAUTH_CLIENT_ID` = `your_google_client_id` *(from Step D)*
+   * `GOOGLE_OAUTH_CLIENT_SECRET` = `your_google_client_secret`
+   * `MASTER_PASSWORD` = `a_very_secure_random_string`
+   * `AUTH_BASE_URL` = `https://musync-backend.onrender.com` *(use your Render web service domain)*
+6. Click **Create Web Service**. 
+7. Once deployment starts, copy your Render Web Service URL (e.g., `https://musync-backend.onrender.com`).
+
+### Step D: Configure Google Cloud OAuth
+1. Go to the [Google Cloud Console](https://console.cloud.google.com).
+2. Enable the **YouTube Data API v3** in your project.
+3. Under **APIs & Services** > **OAuth consent screen**:
+   * Set user type to **External** and keep in **Testing** status.
+   * Add your Gmail address to **Test Users** so you can log in.
+4. Under **APIs & Services** > **Credentials**:
+   * Create or edit your Web Client OAuth 2.0 Credentials.
+   * **Authorized JavaScript Origins:**
+     * `https://your-vercel-domain.vercel.app` *(where your frontend is)*
+     * `http://localhost:5173` *(for local testing)*
+   * **Authorized Redirect URIs:**
+     * `https://musync-backend.onrender.com/auth/ytmusic/callback` *(where your Render backend is)*
+5. Save, and copy the Client ID & Secret to your Render Environment Variables.
+
+### Step E: Configure Spotify Developer App
+1. Go to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).
+2. Click **Create App** (or edit your existing app).
+3. Under **Redirect URIs**, add:
+   * `https://musync-backend.onrender.com/auth/spotify/callback` *(Render backend URL)*
+4. Under **User Management**, add the Spotify account emails of the users you want to whitelist for development.
+5. Save, and copy the Client ID & Secret to your Render Environment Variables.
+
+### Step F: Setup Vercel Frontend
+1. Sign up at [Vercel](https://vercel.com).
+2. Create a new project and connect your GitHub repository.
+3. Configure the project parameters:
+   * **Root Directory:** `frontend`
+   * **Framework Preset:** Vite
+   * **Build Command:** `npm run build`
+   * **Output Directory:** `dist`
+4. Add the following **Environment Variable**:
+   * Key: `VITE_API_URL`
+   * Value: `https://musync-backend.onrender.com` *(your Render Web Service URL)*
+5. Click **Deploy**. Your frontend is now live on Vercel and connected to your Render backend!
 
 ### SSL/HTTPS
 

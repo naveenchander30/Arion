@@ -87,7 +87,7 @@ This commands spins up the Flask API backend, Celery worker, Redis instance, Pos
 
 Open `http://localhost:5001` in your browser and connect your music accounts.
 
-For detailed setup guidelines, see [SETUP.md](SETUP.md).
+For detailed local configuration and **production SaaS cloud deployment guidelines (Vercel + Render + Neon + Upstash)**, see [SETUP.md](SETUP.md).
 
 ## Architecture
 
