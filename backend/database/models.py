@@ -2,11 +2,16 @@ from .connection import db
 from datetime import datetime, timezone
 import uuid
 
+from werkzeug.security import generate_password_hash, check_password_hash
+
 class User(db.Model):
     __tablename__ = 'users'
     
     id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     username = db.Column(db.String(255), unique=True, nullable=False)
+    password_hash = db.Column(db.String(255), nullable=True)
+    spotify_client_id = db.Column(db.String(255), nullable=True)
+    spotify_client_secret_encrypted = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     updated_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None), onupdate=datetime.utcnow)
     
@@ -15,6 +20,16 @@ class User(db.Model):
     scheduled_jobs = db.relationship('ScheduledJob', backref='user', cascade='all, delete-orphan')
     playlist_snapshots = db.relationship('PlaylistSnapshot', backref='user', cascade='all, delete-orphan')
     activity_logs = db.relationship('ActivityLog', backref='user', cascade='all, delete-orphan')
+
+    def set_password(self, password):
+        """Hash and set the password"""
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password):
+        """Verify the password hash"""
+        if not self.password_hash:
+            return False
+        return check_password_hash(self.password_hash, password)
 
 
 class Credential(db.Model):
@@ -74,6 +89,14 @@ class FailedTrack(db.Model):
     attempt_count = db.Column(db.Integer, default=1)
     last_attempted_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None))
+    
+    # Super Matcher fields
+    playlist_name = db.Column(db.String(255), nullable=True)
+    query_isrc = db.Column(db.String(50), nullable=True)
+    query_album_name = db.Column(db.String(255), nullable=True)
+    candidates = db.Column(db.JSON, default=list)
+    resolved = db.Column(db.Boolean, default=False)
+    resolved_at = db.Column(db.DateTime)
 
 
 class PlaylistSnapshot(db.Model):

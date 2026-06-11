@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react'
-import { endpoints } from '../api'
+import { endpoints, IS_HOSTED } from '../api'
+import MismatchReview from './MismatchReview'
+
 
 function useDashboardData() {
   const [stats, setStats] = useState({ total: 0, success: 0, failed: 0, running: 0 })
@@ -14,7 +16,19 @@ function useDashboardData() {
       const jobsRes = await endpoints.jobs.getByUser()
       const jobs = jobsRes.data
       const active = jobs.find(j => j.status === 'running' || j.status === 'pending')
-      setActiveJob(active || null)
+      
+      if (active) {
+        try {
+          const detailRes = await endpoints.jobs.getById(active.id)
+          setActiveJob(detailRes.data)
+        } catch (err) {
+          console.error('Failed to load active job details:', err)
+          setActiveJob(active)
+        }
+      } else {
+        setActiveJob(null)
+      }
+      
       setImgError(false)
       const filtered = filter === 'all' ? jobs : jobs.filter(j => j.status === filter)
       setRecentJobs(filtered.slice(0, 20))
@@ -37,7 +51,7 @@ function useDashboardData() {
     return () => clearInterval(interval)
   }, [filter])
 
-  return { stats, recentJobs, activeJob, imgError, setImgError, filter, setFilter, loading }
+  return { stats, recentJobs, activeJob, imgError, setImgError, filter, setFilter, loading, loadData }
 }
 
 const statusConfig = {
@@ -123,8 +137,77 @@ function StatCard({ label, value, accent }) {
   )
 }
 
+function SaaSQuotaBanner() {
+  return (
+    <div className="border border-outline-variant p-unit-6 bg-neutral-900/40 mb-unit-6 flex flex-col md:flex-row md:items-center justify-between gap-unit-4">
+      <div>
+        <div className="flex items-center gap-unit-2 mb-unit-1">
+          <span className="text-label-xs font-mono font-bold tracking-widest text-on-surface-variant uppercase">Current Tier</span>
+          <span className="bg-white text-black text-[10px] font-mono font-black tracking-widest px-unit-1.5 py-0.5 uppercase">PRO PLAN</span>
+        </div>
+        <h2 className="text-sm font-bold text-white mb-unit-3">Monthly Usage Quota</h2>
+        <div className="flex items-center gap-unit-4">
+          <div className="w-64 h-2 bg-neutral-800 border border-neutral-700 relative">
+            <div className="h-full bg-white transition-all duration-1000" style={{ width: '78.5%' }} />
+          </div>
+          <span className="text-xs text-on-surface-variant font-mono">7,850 / 10,000 tracks (78.5%)</span>
+        </div>
+      </div>
+      <button className="px-unit-6 py-unit-2 bg-white text-black text-xs font-bold uppercase tracking-wider hover:bg-neutral-200 transition-colors border border-white">
+        Upgrade Plan
+      </button>
+    </div>
+  )
+}
+
+function SelfHostedSystemCard() {
+  return (
+    <div className="border border-outline-variant p-unit-6 bg-neutral-900/40 mb-unit-6">
+      <div className="flex items-center justify-between mb-unit-4">
+        <div className="flex items-center gap-unit-2">
+          <div className="w-2.5 h-2.5 bg-success animate-pulse" />
+          <span className="text-xs font-mono font-bold uppercase tracking-widest text-success">Self-Hosted Instance: ONLINE</span>
+        </div>
+        <span className="text-label-xs font-mono text-on-surface-variant">Version 2.0.0</span>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-unit-4">
+        <div className="border border-neutral-800 p-unit-3 bg-black">
+          <div className="text-[10px] font-mono uppercase text-on-surface-variant tracking-wider mb-unit-1">CPU Load</div>
+          <div className="text-sm font-bold text-white font-mono">12%</div>
+        </div>
+        <div className="border border-neutral-800 p-unit-3 bg-black">
+          <div className="text-[10px] font-mono uppercase text-on-surface-variant tracking-wider mb-unit-1">RAM Util</div>
+          <div className="text-sm font-bold text-white font-mono">45%</div>
+        </div>
+        <div className="border border-neutral-800 p-unit-3 bg-black">
+          <div className="text-[10px] font-mono uppercase text-on-surface-variant tracking-wider mb-unit-1">DB Storage</div>
+          <div className="text-sm font-bold text-white font-mono">24 MB</div>
+        </div>
+        <div className="border border-neutral-800 p-unit-3 bg-black">
+          <div className="text-[10px] font-mono uppercase text-on-surface-variant tracking-wider mb-unit-1">Workers</div>
+          <div className="text-sm font-bold text-white font-mono">4 Active</div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function Dashboard() {
-  const { stats, recentJobs, activeJob, imgError, setImgError, filter, setFilter, loading } = useDashboardData()
+  const [reviewJob, setReviewJob] = useState(null)
+  const { stats, recentJobs, activeJob, imgError, setImgError, filter, setFilter, loading, loadData } = useDashboardData()
+
+  if (reviewJob) {
+    return (
+      <MismatchReview
+        jobId={reviewJob.id}
+        targetService={reviewJob.targetService}
+        onBack={() => {
+          setReviewJob(null)
+          loadData()
+        }}
+      />
+    )
+  }
 
   if (loading) {
     return (
@@ -138,11 +221,11 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-black">
+    <div className="min-h-screen bg-black text-white">
       <div className="px-unit-8 py-unit-6 border-b border-outline-variant">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-headline-md">Dashboard</h1>
+            <h1 className="text-headline-md font-bold tracking-tight">Dashboard</h1>
           </div>
           <div className="flex items-center gap-unit-4">
             <button className="w-8 h-8 border border-outline-variant flex items-center justify-center hover:border-white/30 transition-colors">
@@ -152,7 +235,7 @@ export default function Dashboard() {
               </svg>
             </button>
             <div className="w-8 h-8 border border-outline-variant flex items-center justify-center">
-              <span className="text-xs font-medium">U</span>
+              <span className="text-xs font-mono font-medium">{IS_HOSTED ? 'U' : 'H'}</span>
             </div>
           </div>
         </div>
@@ -161,27 +244,30 @@ export default function Dashboard() {
       <div className="p-unit-8">
         <ActiveJobBanner activeJob={activeJob} imgError={imgError} setImgError={setImgError} />
 
+        {IS_HOSTED ? <SaaSQuotaBanner /> : <SelfHostedSystemCard />}
+
         <div className="grid grid-cols-2 md:grid-cols-4 gap-unit-4 mb-unit-8">
-          <StatCard label="Total Syncs" value={stats.total} />
+          <StatCard label={IS_HOSTED ? "Total Syncs" : "Total Local Syncs"} value={stats.total} />
           <StatCard label="Successful" value={stats.success} accent="text-success" />
           <StatCard label="Failed" value={stats.failed} accent="text-error" />
           <StatCard label="Running" value={stats.running} accent="text-primary" />
         </div>
 
-        <div className="border border-outline-variant">
+        <div className="border border-outline-variant bg-neutral-900/10">
           <div className="flex items-center justify-between px-unit-4 py-unit-3 border-b border-outline-variant">
-            <h2 className="text-sm font-medium">Sync History</h2>
+            <h2 className="text-sm font-bold uppercase tracking-wider">Sync History</h2>
             <div className="flex items-center gap-unit-1">
               {['all', 'success', 'failed', 'running'].map(key => (
                 <button
                   key={key}
                   onClick={() => setFilter(key)}
-                  className={`px-unit-2 py-unit-1 text-xs transition-colors ${
+                  className={`px-unit-2 py-unit-1 text-xs font-mono uppercase transition-colors ${
                     filter === key ? 'text-white bg-white/[0.05]' : 'text-on-surface-variant hover:text-white'
                   }`}
                 >
                   {key.charAt(0).toUpperCase() + key.slice(1)}
                 </button>
+
               ))}
             </div>
           </div>
@@ -200,14 +286,24 @@ export default function Dashboard() {
                     <div className="flex items-center gap-unit-4">
                       <div className={`${status.dot} w-1.5 h-1.5`} />
                       <div>
-                        <div className="text-sm font-medium">{formatDirection(job.source_service, job.target_service)}</div>
-                        <div className="text-xs text-on-surface-variant">{job.added_tracks || 0} added · {job.failed_tracks || 0} failed · {job.total_tracks || 0} total</div>
+                        <div className="text-sm font-bold">{formatDirection(job.source_service, job.target_service)}</div>
+                        <div className="text-xs text-on-surface-variant">
+                          {job.added_tracks || 0} added · {job.failed_tracks || 0} failed · {job.total_tracks || 0} total
+                          {job.failed_tracks > 0 && (
+                            <button
+                              onClick={() => setReviewJob({ id: job.id, targetService: job.target_service })}
+                              className="ml-unit-2 px-unit-2 py-unit-0.5 border border-white/20 hover:border-white text-[10px] text-white font-mono uppercase font-semibold transition-colors"
+                            >
+                              Review
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-xs text-on-surface-variant">{formatTimeAgo(job.started_at)}</div>
+                      <div className="text-xs text-on-surface-variant font-mono">{formatTimeAgo(job.started_at)}</div>
                       {job.completed_at && (
-                        <div className="text-xs text-outline">{Math.round((new Date(job.completed_at) - new Date(job.started_at)) / 1000)}s</div>
+                        <div className="text-xs text-outline font-mono">{Math.round((new Date(job.completed_at) - new Date(job.started_at)) / 1000)}s</div>
                       )}
                       {job.error_message && (
                         <div className="text-xs text-error max-w-[200px] truncate">{job.error_message}</div>
@@ -223,3 +319,4 @@ export default function Dashboard() {
     </div>
   )
 }
+

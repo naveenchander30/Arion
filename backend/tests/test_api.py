@@ -144,3 +144,50 @@ class TestSchedulerEndpoints:
         assert response.status_code == 200
         data = response.get_json()
         assert isinstance(data, list)
+
+
+class TestSettingsEndpoints:
+    """Test user settings endpoints"""
+    
+    def test_get_spotify_settings_default(self, client):
+        response = client.get('/api/settings/spotify')
+        assert response.status_code == 200
+        data = response.get_json()
+        assert data['spotify_client_id'] is None
+        assert data['has_spotify_client_secret'] == False
+        
+    def test_post_spotify_settings_success(self, client):
+        payload = {
+            "spotify_client_id": "test_custom_id",
+            "spotify_client_secret": "test_custom_secret"
+        }
+        response = client.post('/api/settings/spotify', json=payload)
+        assert response.status_code == 200
+        data = response.get_json()
+        assert data['message'] == 'Spotify credentials updated successfully'
+        
+        # Verify get returns updated info
+        response = client.get('/api/settings/spotify')
+        assert response.status_code == 200
+        data = response.get_json()
+        assert data['spotify_client_id'] == 'test_custom_id'
+        assert data['has_spotify_client_secret'] == True
+
+    def test_post_spotify_settings_clear(self, client):
+        # First save
+        payload = {
+            "spotify_client_id": "test_custom_id",
+            "spotify_client_secret": "test_custom_secret"
+        }
+        client.post('/api/settings/spotify', json=payload)
+        
+        # Clear
+        response = client.post('/api/settings/spotify', json={})
+        assert response.status_code == 200
+        
+        # Verify cleared
+        response = client.get('/api/settings/spotify')
+        assert response.status_code == 200
+        data = response.get_json()
+        assert data['spotify_client_id'] is None
+        assert data['has_spotify_client_secret'] == False

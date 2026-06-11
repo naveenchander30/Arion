@@ -8,21 +8,24 @@ from flask import redirect, session, current_app
 from backend import config
 from backend.auth.token_manager import TokenManager
 from backend.database import db, User
+from backend.utils.url import get_auth_base_url
 
 
 class OAuthFlows:
     """Handle OAuth authentication flows for Spotify and YouTube Music"""
     
     @staticmethod
-    def spotify_login_url():
+    def spotify_login_url(user_id: str = None):
         """Generate Spotify OAuth URL"""
         state = secrets.token_urlsafe(16)
         session['spotify_state'] = state
         
+        client_id, _ = TokenManager.get_spotify_credentials(user_id)
+        base_url = get_auth_base_url()
         params = {
-            "client_id": config.SPOTIFY_CLIENT_ID,
+            "client_id": client_id,
             "response_type": "code",
-            "redirect_uri": f"{config.AUTH_BASE_URL}/auth/spotify/callback",
+            "redirect_uri": f"{base_url}/auth/spotify/callback",
             "scope": config.SPOTIFY_SCOPES,
             "state": state
         }
@@ -38,9 +41,11 @@ class OAuthFlows:
         
         # Exchange code for tokens
         import base64
-        client_creds = f"{config.SPOTIFY_CLIENT_ID}:{config.SPOTIFY_CLIENT_SECRET}"
+        client_id, client_secret = TokenManager.get_spotify_credentials(user_id)
+        client_creds = f"{client_id}:{client_secret}"
         encoded_creds = base64.b64encode(client_creds.encode()).decode()
         
+        base_url = get_auth_base_url()
         resp = requests.post(
             "https://accounts.spotify.com/api/token",
             headers={
@@ -49,7 +54,7 @@ class OAuthFlows:
             data={
                 "grant_type": "authorization_code",
                 "code": authorization_code,
-                "redirect_uri": f"{config.AUTH_BASE_URL}/auth/spotify/callback"
+                "redirect_uri": f"{base_url}/auth/spotify/callback"
             }
         )
         
@@ -69,7 +74,8 @@ class OAuthFlows:
             service='spotify',
             refresh_token=refresh_token,
             access_token_expiry=expiry,
-            scope=scope
+            scope=scope,
+            access_token=access_token
         )
         
         return True
@@ -78,20 +84,21 @@ class OAuthFlows:
     def ytmusic_login_url():
         """Generate YouTube Music OAuth URL"""
         # Create Google OAuth flow
+        base_url = get_auth_base_url()
         client_config = {
             "web": {
                 "client_id": config.GOOGLE_OAUTH_CLIENT_ID,
                 "client_secret": config.GOOGLE_OAUTH_CLIENT_SECRET,
                 "auth_uri": "https://accounts.google.com/o/oauth2/auth",
                 "token_uri": "https://oauth2.googleapis.com/token",
-                "redirect_uris": [f"{config.AUTH_BASE_URL}/auth/ytmusic/callback"]
+                "redirect_uris": [f"{base_url}/auth/ytmusic/callback"]
             }
         }
         
         flow = Flow.from_client_config(
             client_config,
             scopes=config.YT_SCOPES,
-            redirect_uri=f"{config.AUTH_BASE_URL}/auth/ytmusic/callback"
+            redirect_uri=f"{base_url}/auth/ytmusic/callback"
         )
         
         authorization_url, state = flow.authorization_url(
@@ -111,13 +118,14 @@ class OAuthFlows:
             raise ValueError("Invalid OAuth state")
         
         # Create Google OAuth flow
+        base_url = get_auth_base_url()
         client_config = {
             "web": {
                 "client_id": config.GOOGLE_OAUTH_CLIENT_ID,
                 "client_secret": config.GOOGLE_OAUTH_CLIENT_SECRET,
                 "auth_uri": "https://accounts.google.com/o/oauth2/auth",
                 "token_uri": "https://oauth2.googleapis.com/token",
-                "redirect_uris": [f"{config.AUTH_BASE_URL}/auth/ytmusic/callback"]
+                "redirect_uris": [f"{base_url}/auth/ytmusic/callback"]
             }
         }
         
@@ -125,7 +133,7 @@ class OAuthFlows:
             client_config,
             scopes=config.YT_SCOPES,
             state=state,
-            redirect_uri=f"{config.AUTH_BASE_URL}/auth/ytmusic/callback"
+            redirect_uri=f"{base_url}/auth/ytmusic/callback"
         )
         
         flow.fetch_token(authorization_response=authorization_response)
@@ -143,7 +151,8 @@ class OAuthFlows:
             service='ytmusic',
             refresh_token=refresh_token,
             access_token_expiry=expiry,
-            scope=scope
+            scope=scope,
+            access_token=access_token
         )
         
         return True

@@ -1,7 +1,7 @@
 import Auth from './Auth'
 import Logo from './Logo'
 
-export default function Sidebar({ currentPage, onNavigate, authStatus, onAuthChange }) {
+export default function Sidebar({ currentPage, onNavigate, authStatus, onAuthChange, showLogout, onLogout }) {
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' },
     { id: 'sync', label: 'Sync', icon: 'M21 12a9 9 0 0 1-9 9m9-9a9 9 0 0 0-9-9m9 9H3m9 9a9 9 0 0 1-9-9m9 9c1.66 0 3-4.03 3-9s-1.34-9-3-9m0 18c-1.66 0-3-4.03-3-9s1.34-9 3-9m-9 9a9 9 0 0 1 9-9' },
@@ -33,9 +33,19 @@ export default function Sidebar({ currentPage, onNavigate, authStatus, onAuthCha
         ))}
       </nav>
 
-      <div className="border-t border-outline-variant px-unit-4 py-unit-4">
-        <div className="text-label-sm text-on-surface-variant uppercase tracking-widest mb-unit-3">Connections</div>
-        <Auth authStatus={authStatus} onAuthChange={onAuthChange} />
+      <div className="border-t border-outline-variant px-unit-4 py-unit-4 flex flex-col gap-unit-3">
+        <div>
+          <div className="text-label-sm text-on-surface-variant uppercase tracking-widest mb-unit-2">Connections</div>
+          <Auth authStatus={authStatus} onAuthChange={onAuthChange} />
+        </div>
+        {showLogout && (
+          <button
+            onClick={onLogout}
+            className="w-full text-left text-xs text-error hover:text-white transition-colors"
+          >
+            Log Out
+          </button>
+        )}
       </div>
     </div>
   )

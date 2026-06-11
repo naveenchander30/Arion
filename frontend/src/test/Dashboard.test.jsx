@@ -58,7 +58,9 @@ vi.mock("../api", () => ({
       ytToSpotify: vi.fn().mockResolvedValue({}),
     },
   },
+  IS_HOSTED: true,
 }));
+
 
 describe("Dashboard", () => {
   beforeEach(() => {

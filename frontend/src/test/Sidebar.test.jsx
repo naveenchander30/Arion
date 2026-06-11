@@ -8,6 +8,10 @@ vi.mock("../api", () => ({
       spotifyLogin: () => "https://accounts.spotify.com/authorize?...",
       ytmusicLogin: () => "https://accounts.google.com/o/oauth2/auth?...",
     },
+    settings: {
+      getSpotify: () => Promise.resolve({ data: { spotify_client_id: '', has_spotify_client_secret: false } }),
+      saveSpotify: () => Promise.resolve({}),
+    },
   },
 }));
 
