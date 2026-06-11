@@ -18,6 +18,10 @@ COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/ ./backend/
+COPY alembic.ini .
+COPY migrations/ ./migrations/
+COPY scripts/start_prod.sh ./scripts/start_prod.sh
+RUN chmod +x ./scripts/start_prod.sh
 
 COPY --from=frontend-build /app/frontend/dist ./frontend/dist
 
@@ -26,4 +30,4 @@ EXPOSE 5001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5001/api/health')" || exit 1
 
-CMD ["python", "-m", "backend.app"]
+CMD ["./scripts/start_prod.sh"]
