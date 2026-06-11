@@ -8,7 +8,7 @@ class YTMusicClient:
     
     def __init__(self, user_id: str):
         self.user_id = user_id
-        self.rate_limiter = RateLimiter(max_calls=100, period_seconds=60)
+        self.rate_limiter = RateLimiter(max_calls=100, period_seconds=60, name='ytmusic')
         self._ytmusic = None
     
     def _get_ytmusic(self):

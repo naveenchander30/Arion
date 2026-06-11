@@ -9,7 +9,7 @@ class SpotifyClient:
     def __init__(self, user_id: str):
         self.user_id = user_id
         self.base_url = "https://api.spotify.com/v1"
-        self.rate_limiter = RateLimiter(max_calls=100, period_seconds=60)
+        self.rate_limiter = RateLimiter(max_calls=100, period_seconds=60, name='spotify')
     
     def _get_headers(self):
         """Get authorization headers with fresh token"""
