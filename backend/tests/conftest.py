@@ -17,6 +17,7 @@ def app():
     os.environ['SPOTIFY_CLIENT_SECRET'] = 'test_client_secret'
     os.environ['GOOGLE_OAUTH_CLIENT_ID'] = 'test_google_id'
     os.environ['GOOGLE_OAUTH_CLIENT_SECRET'] = 'test_google_secret'
+    os.environ['TESTING'] = 'true'
     
     app = create_app()
     

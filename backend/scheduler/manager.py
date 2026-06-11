@@ -59,13 +59,13 @@ class SchedulerManager:
         db.session.add(sync_job)
         db.session.commit()
         
-        # Run sync
-        orchestrator = SyncOrchestrator(scheduled_job.user_id)
-        
+        # Run sync in Celery background worker
         if scheduled_job.source_service == 'spotify':
-            orchestrator.sync_spotify_to_ytmusic(job_id=sync_job.id)
+            from backend.tasks import sync_spotify_to_ytmusic_task
+            sync_spotify_to_ytmusic_task.delay(scheduled_job.user_id, sync_job.id)
         else:
-            orchestrator.sync_ytmusic_to_spotify(job_id=sync_job.id)
+            from backend.tasks import sync_ytmusic_to_spotify_task
+            sync_ytmusic_to_spotify_task.delay(scheduled_job.user_id, sync_job.id)
     
     def add_job(self, user_id: str, name: str, source_service: str,
                 target_service: str, interval_minutes: int = 60) -> ScheduledJob:

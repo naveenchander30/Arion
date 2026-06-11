@@ -126,12 +126,9 @@ class TestSchedulerManager:
             assert result is None
             manager.shutdown()
 
-    @patch('backend.scheduler.manager.SyncOrchestrator')
-    def test_run_sync_job_spotify(self, mock_orch, app, default_user):
+    @patch('backend.tasks.sync_spotify_to_ytmusic_task')
+    def test_run_sync_job_spotify(self, mock_task, app, default_user):
         with app.app_context():
-            mock_orch_instance = MagicMock()
-            mock_orch.return_value = mock_orch_instance
-
             manager = SchedulerManager()
             job = manager.add_job(
                 user_id='test_user',
@@ -146,16 +143,13 @@ class TestSchedulerManager:
 
             db.session.refresh(job)
             assert job.last_run is not None
-            mock_orch_instance.sync_spotify_to_ytmusic.assert_called_once()
+            mock_task.delay.assert_called_once()
 
             manager.shutdown()
 
-    @patch('backend.scheduler.manager.SyncOrchestrator')
-    def test_run_sync_job_ytmusic(self, mock_orch, app, default_user):
+    @patch('backend.tasks.sync_ytmusic_to_spotify_task')
+    def test_run_sync_job_ytmusic(self, mock_task, app, default_user):
         with app.app_context():
-            mock_orch_instance = MagicMock()
-            mock_orch.return_value = mock_orch_instance
-
             manager = SchedulerManager()
             job = manager.add_job(
                 user_id='test_user',
@@ -166,7 +160,7 @@ class TestSchedulerManager:
 
             manager._run_sync_job(job.id)
 
-            mock_orch_instance.sync_ytmusic_to_spotify.assert_called_once()
+            mock_task.delay.assert_called_once()
 
             manager.shutdown()
 

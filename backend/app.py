@@ -23,6 +23,13 @@ def create_app():
     logger = setup_logging(app)
     logger.info("Starting MuSync 2.0")
     
+    # Configure Celery
+    from backend import config
+    app.config.update(
+        CELERY_BROKER_URL=config.CELERY_BROKER_URL,
+        CELERY_RESULT_BACKEND=config.CELERY_RESULT_BACKEND,
+    )
+    
     # Initialize database
     init_db(app)
     
@@ -32,19 +39,25 @@ def create_app():
     
     # Initialize scheduler
     from backend.api.routes import scheduler_manager
-    with app.app_context():
-        scheduler_manager.initialize_jobs()
+    try:
+        with app.app_context():
+            scheduler_manager.initialize_jobs()
+    except Exception as e:
+        logger.warning(f"Could not initialize scheduler jobs (database might not be migrated yet): {e}")
     
     # Create default user if none exists
-    with app.app_context():
-        if not User.query.first():
-            default_user = User(
-                id="default_user",
-                username="default"
-            )
-            db.session.add(default_user)
-            db.session.commit()
-            logger.info("Created default user")
+    try:
+        with app.app_context():
+            if not User.query.first():
+                default_user = User(
+                    id="default_user",
+                    username="default"
+                )
+                db.session.add(default_user)
+                db.session.commit()
+                logger.info("Created default user")
+    except Exception as e:
+        logger.warning(f"Could not create default user (database might not be migrated yet): {e}")
     
     # Serve frontend (if built)
     @app.route('/', defaults={'path': ''})

@@ -14,6 +14,7 @@ LOG_DIR.mkdir(exist_ok=True)
 # Application
 DEBUG = os.getenv("FLASK_ENV", "production") != "production"
 PORT = int(os.getenv("PORT", 5001))
+HOSTED_MODE = os.getenv("HOSTED_MODE", "false").lower() == "true"
 
 # Database
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://postgres:postgres@localhost:5432/musync")
@@ -24,6 +25,8 @@ SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "")
 SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "")
 GOOGLE_OAUTH_CLIENT_ID = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "")
 GOOGLE_OAUTH_CLIENT_SECRET = os.getenv("GOOGLE_OAUTH_CLIENT_SECRET", "")
+GITHUB_CLIENT_ID = os.getenv("GITHUB_CLIENT_ID", "")
+GITHUB_CLIENT_SECRET = os.getenv("GITHUB_CLIENT_SECRET", "")
 
 # Encryption
 MASTER_PASSWORD = os.getenv("MASTER_PASSWORD", "change_me_in_production")
@@ -60,3 +63,8 @@ if not SPOTIFY_CLIENT_SECRET:
     print("⚠ Warning: SPOTIFY_CLIENT_SECRET not set")
 if MASTER_PASSWORD == "change_me_in_production":
     print("⚠ Warning: MASTER_PASSWORD not set (using default)")
+
+# Celery & Redis
+CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")
+CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", "redis://localhost:6379/0")
+REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
