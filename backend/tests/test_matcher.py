@@ -1,4 +1,5 @@
 import pytest
+from unittest.mock import patch, MagicMock
 from backend.sync.matcher import (
     normalize_text,
     extract_version_tags,
@@ -105,3 +106,59 @@ class TestSuperMatcher:
         video_score = calculate_match_score(query, video_candidate)
         
         assert atv_score > video_score
+
+    @patch('backend.sync.matcher.requests.get')
+    def test_calculate_image_hash_similarity(self, mock_get):
+        from PIL import Image
+        import io
+        
+        # Programmatically create valid 8x8 PNG bytes
+        img = Image.new('RGB', (8, 8), color='red')
+        img_bytes = io.BytesIO()
+        img.save(img_bytes, format='PNG')
+        png_data = img_bytes.getvalue()
+        
+        mock_resp1 = MagicMock()
+        mock_resp1.status_code = 200
+        mock_resp1.content = png_data
+        
+        mock_resp2 = MagicMock()
+        mock_resp2.status_code = 200
+        mock_resp2.content = png_data
+        
+        mock_get.side_effect = [mock_resp1, mock_resp2]
+        
+        from backend.sync.matcher import calculate_image_hash_similarity
+        similarity = calculate_image_hash_similarity('https://example.com/img1.png', 'https://example.com/img2.png')
+        assert similarity == 1.0
+
+    @patch('backend.sync.matcher.calculate_image_hash_similarity')
+    def test_gray_zone_image_boost(self, mock_hash_sim):
+        query = {
+            'name': "Blinding Lights",
+            'artists': ["The Weeknd", "Ariana Grande"],  # Added second artist to lower base score
+            'duration_ms': 200000,
+            'album_name': "After Hours",
+            'thumbnail_url': "https://example.com/thumb1.jpg"
+        }
+        
+        candidate = {
+            'name': "Blinding Lights",
+            'artists': ["The Weeknd"],
+            'duration_ms': 195000,
+            'album_name': "Other Album",
+            'thumbnail_url': "https://example.com/thumb2.jpg"
+        }
+        
+        mock_hash_sim.return_value = 0.90
+        boosted_score = calculate_match_score(query, candidate)
+        
+        mock_hash_sim.return_value = 0.30
+        penalized_score = calculate_match_score(query, candidate)
+        
+        # Base score is around 0.82. With 0.15 boost, it should cross the 0.90 threshold.
+        # With 0.20 penalty, it should be around 0.62.
+        assert boosted_score > penalized_score
+        assert boosted_score >= 0.90
+        assert penalized_score < 0.70
+
