@@ -1,52 +1,167 @@
-import Auth from './Auth'
+import { ArrowLeftRight, CalendarClock, LayoutDashboard, ListChecks, LogOut, Moon, Settings, Sun } from 'lucide-react'
+import { cn } from '../lib/cn'
+import { SERVICE_IDS, serviceName } from '../lib/constants'
+import { initials } from '../lib/format'
+import { Link } from '../lib/router'
+import { useTheme } from '../lib/theme'
+import { ServiceIcon } from './brand'
 import Logo from './Logo'
+import { Dot, Eyebrow } from './ui/primitives'
 
-export default function Sidebar({ currentPage, onNavigate, authStatus, onAuthChange, showLogout, onLogout }) {
-  const navItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' },
-    { id: 'sync', label: 'Sync', icon: 'M21 12a9 9 0 0 1-9 9m9-9a9 9 0 0 0-9-9m9 9H3m9 9a9 9 0 0 1-9-9m9 9c1.66 0 3-4.03 3-9s-1.34-9-3-9m0 18c-1.66 0-3-4.03-3-9s1.34-9 3-9m-9 9a9 9 0 0 1 9-9' },
-    { id: 'scheduler', label: 'Scheduler', icon: 'M12 8v4l3 3m6-3a9 9 0 1 1-18 0 9 9 0 0 1 18 0z' },
-  ]
+export const NAV_ITEMS = [
+  { name: 'overview', to: '/', label: 'Overview', icon: LayoutDashboard },
+  { name: 'sync', to: '/sync', label: 'Sync', icon: ArrowLeftRight },
+  { name: 'review', to: '/review', label: 'Review', icon: ListChecks },
+  { name: 'schedules', to: '/schedules', label: 'Schedules', icon: CalendarClock },
+  { name: 'settings', to: '/settings', label: 'Settings', icon: Settings },
+]
 
+export function ThemeToggle({ className }) {
+  const { resolved, setTheme } = useTheme()
+  const next = resolved === 'dark' ? 'light' : 'dark'
+  const Icon = resolved === 'dark' ? Sun : Moon
   return (
-    <div className="w-60 bg-black border-r border-outline-variant flex flex-col flex-shrink-0">
-      <div className="px-unit-4 py-unit-6 border-b border-outline-variant">
-        <Logo />
+    <button
+      type="button"
+      onClick={() => setTheme(next)}
+      aria-label={`Switch to ${next} theme`}
+      title={`Switch to ${next} theme`}
+      className={cn(
+        'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg',
+        className,
+      )}
+    >
+      <Icon className="h-4 w-4" aria-hidden="true" />
+    </button>
+  )
+}
+
+function ConnectionRow({ service, connected, loaded, onConnect }) {
+  return (
+    <li className="flex h-9 items-center gap-2.5 rounded-lg px-2.5">
+      <ServiceIcon service={service} className="h-4 w-4" title="" />
+      <span className="min-w-0 flex-1 truncate text-[13px] text-fg-muted">{serviceName(service)}</span>
+      {!loaded ? (
+        <span className="skeleton h-3 w-12" />
+      ) : connected ? (
+        <span className="inline-flex items-center gap-1.5 text-xs text-fg-subtle">
+          <Dot tone="success" />
+          Connected
+        </span>
+      ) : (
+        <button
+          type="button"
+          onClick={() => onConnect(service)}
+          className="rounded-md px-1.5 py-0.5 text-xs font-medium text-accent transition-colors hover:bg-accent/10"
+        >
+          Connect
+        </button>
+      )}
+    </li>
+  )
+}
+
+/**
+ * Desktop navigation rail: where you are, what needs attention (the review
+ * count) and whether both libraries are connected.
+ */
+export default function Sidebar({
+  currentPage,
+  connections,
+  connectionsLoaded = true,
+  reviewCount = 0,
+  onConnect,
+  username,
+  showLogout = false,
+  onLogout,
+}) {
+  return (
+    <aside className="hidden w-[236px] shrink-0 flex-col border-r border-line bg-canvas md:flex">
+      <div className="flex h-14 items-center px-4">
+        <Link to="/" aria-label="MuSync home" className="rounded-md">
+          <Logo markClassName="h-6 w-6" />
+        </Link>
       </div>
 
-      <nav className="flex-1 py-unit-2">
-        {navItems.map(item => (
-          <button
-            key={item.id}
-            onClick={() => onNavigate(item.id)}
-            className={`w-full flex items-center gap-unit-3 px-unit-4 py-unit-3 text-sm transition-colors ${
-              currentPage === item.id
-                ? 'text-white border-l-2 border-white bg-white/[0.02]'
-                : 'text-on-surface-variant hover:text-white hover:bg-white/[0.02]'
-            }`}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 flex-shrink-0">
-              <path d={item.icon} />
-            </svg>
-            <span className="font-medium">{item.label}</span>
-          </button>
-        ))}
+      <nav aria-label="Main" className="px-2 pt-2">
+        <ul className="space-y-0.5">
+          {NAV_ITEMS.map((item) => {
+            const active = currentPage === item.name
+            const Icon = item.icon
+            return (
+              <li key={item.name}>
+                <Link
+                  to={item.to}
+                  aria-current={active ? 'page' : undefined}
+                  className={cn(
+                    'flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] font-medium transition-colors duration-150',
+                    active ? 'bg-surface-2 text-fg' : 'text-fg-muted hover:bg-surface-2/60 hover:text-fg',
+                  )}
+                >
+                  <Icon className={cn('h-4 w-4 shrink-0', active ? 'text-fg' : 'text-fg-subtle')} aria-hidden="true" />
+                  <span className="flex-1">{item.label}</span>
+                  {item.name === 'review' && reviewCount > 0 && (
+                    <>
+                      <span className="sr-only">
+                        , {reviewCount} {reviewCount === 1 ? 'track' : 'tracks'} to review
+                      </span>
+                      <span
+                        className="tnum inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-warning/15 px-1.5 text-2xs font-semibold text-warning"
+                        aria-hidden="true"
+                      >
+                        {reviewCount > 99 ? '99+' : reviewCount}
+                      </span>
+                    </>
+                  )}
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
       </nav>
 
-      <div className="border-t border-outline-variant px-unit-4 py-unit-4 flex flex-col gap-unit-3">
-        <div>
-          <div className="text-label-sm text-on-surface-variant uppercase tracking-widest mb-unit-2">Connections</div>
-          <Auth authStatus={authStatus} onAuthChange={onAuthChange} />
+      <div className="mt-auto px-2 pb-3">
+        <Eyebrow className="px-2.5 pb-1.5">Connections</Eyebrow>
+        <ul>
+          {SERVICE_IDS.map((service) => (
+            <ConnectionRow
+              key={service}
+              service={service}
+              connected={Boolean(connections?.[service])}
+              loaded={connectionsLoaded}
+              onConnect={onConnect}
+            />
+          ))}
+        </ul>
+
+        <div className="mt-3 flex items-center gap-2 border-t border-line px-1 pt-3">
+          {showLogout ? (
+            <>
+              <span
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-3 text-2xs font-semibold text-fg-muted"
+                aria-hidden="true"
+              >
+                {initials(username)}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-[13px] text-fg-muted" title={username || undefined}>
+                {username || 'Signed in'}
+              </span>
+              <button
+                type="button"
+                onClick={onLogout}
+                aria-label="Log out"
+                title="Log out"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </>
+          ) : (
+            <span className="flex-1 px-1.5 text-xs text-fg-subtle">Self-hosted</span>
+          )}
+          <ThemeToggle />
         </div>
-        {showLogout && (
-          <button
-            onClick={onLogout}
-            className="w-full text-left text-xs text-error hover:text-white transition-colors"
-          >
-            Log Out
-          </button>
-        )}
       </div>
-    </div>
+    </aside>
   )
 }
