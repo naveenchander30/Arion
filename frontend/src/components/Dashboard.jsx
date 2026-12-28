@@ -1,322 +1,387 @@
-import { useState, useEffect } from 'react'
-import { endpoints, IS_HOSTED } from '../api'
-import MismatchReview from './MismatchReview'
+import { useId, useMemo, useState } from 'react'
+import { ArrowRight, Check, ChevronDown, History, Plus, Unplug } from 'lucide-react'
+import { endpoints, errorMessage } from '../api'
+import { isActive, summarizeJobs, useAppData } from '../lib/appData'
+import { cn } from '../lib/cn'
+import { SERVICE_IDS, serviceName } from '../lib/constants'
+import { elapsedBetween, formatCount, formatDateTime, matchRate, parseApiDate, timeAgo } from '../lib/format'
+import { hrefFor, Link } from '../lib/router'
+import { useConnect } from '../lib/useConnect'
+import { useNow } from '../lib/useNow'
+import { Direction, ServiceIcon } from './brand'
+import { Page, SectionHeading } from './layout'
+import LiveSyncCard from './LiveSyncCard'
+import Button from './ui/Button'
+import { Badge, Callout, Card, Segmented, Skeleton, StatusBadge } from './ui/primitives'
 
+const INITIAL_ROWS = 8
 
-function useDashboardData() {
-  const [stats, setStats] = useState({ total: 0, success: 0, failed: 0, running: 0 })
-  const [recentJobs, setRecentJobs] = useState([])
-  const [activeJob, setActiveJob] = useState(null)
-  const [imgError, setImgError] = useState(false)
-  const [filter, setFilter] = useState('all')
-  const [loading, setLoading] = useState(true)
+function SetupStep({ number, done, title, description, action }) {
+  return (
+    <li className="flex flex-wrap items-center gap-x-3.5 gap-y-3 px-5 py-4">
+      <span
+        className={cn(
+          'tnum flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold',
+          done ? 'border-success/30 bg-success/15 text-success' : 'border-line-strong text-fg-subtle',
+        )}
+        aria-hidden="true"
+      >
+        {done ? <Check className="h-3.5 w-3.5" /> : number}
+      </span>
+      <div className="min-w-0 flex-1 basis-48">
+        <p className={cn('text-sm font-medium', done ? 'text-fg-muted' : 'text-fg')}>
+          {title}
+          <span className="sr-only">{done ? ' (done)' : ' (to do)'}</span>
+        </p>
+        <p className="mt-0.5 text-[13px] text-fg-subtle">{description}</p>
+      </div>
+      {action}
+    </li>
+  )
+}
 
-  const loadData = async () => {
+/** First-run guide: connect both libraries, then run a sync. */
+function SetupChecklist({ connections, onConnect, pending }) {
+  const bothConnected = SERVICE_IDS.every((id) => connections[id])
+  const done = SERVICE_IDS.filter((id) => connections[id]).length
+
+  return (
+    <Card as="section" aria-labelledby="setup-title" className="overflow-hidden">
+      <div className="flex items-baseline justify-between gap-4 border-b border-line px-5 py-4">
+        <div>
+          <h2 id="setup-title" className="text-[15px] font-semibold tracking-tight text-fg">
+            Get set up
+          </h2>
+          <p className="mt-0.5 text-[13px] text-fg-muted">Three steps and your playlists start moving.</p>
+        </div>
+        <span className="tnum shrink-0 text-[13px] text-fg-subtle">{done} of 3 done</span>
+      </div>
+      <ol className="divide-y divide-line">
+        {SERVICE_IDS.map((service, index) => (
+          <SetupStep
+            key={service}
+            number={index + 1}
+            done={connections[service]}
+            title={`Connect ${serviceName(service)}`}
+            description={
+              connections[service]
+                ? 'Connected.'
+                : `Sign in with ${service === 'spotify' ? 'Spotify' : 'Google'} so MuSync can read and add to your playlists.`
+            }
+            action={
+              !connections[service] && (
+                <Button variant="secondary" size="sm" onClick={() => onConnect(service)} loading={pending === service}>
+                  <ServiceIcon service={service} className="h-4 w-4" title="" />
+                  Connect
+                </Button>
+              )
+            }
+          />
+        ))}
+        <SetupStep
+          number={3}
+          done={false}
+          title="Run your first sync"
+          description={
+            bothConnected ? 'Pick a direction and watch it match your library.' : 'Available once both services are connected.'
+          }
+          action={
+            bothConnected ? (
+              <Button variant="primary" size="sm" href={hrefFor('/sync')}>
+                Start a sync
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            ) : null
+          }
+        />
+      </ol>
+    </Card>
+  )
+}
+
+/**
+ * A headline number. On phones it lies flat to save height: label and note on
+ * the left, the number on the right across both rows. From `sm` up it stacks.
+ */
+function StatTile({ label, value, children }) {
+  return (
+    <Card className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-5 py-4 sm:block sm:p-5">
+      <p className="text-[13px] text-fg-muted">{label}</p>
+      <p className="col-start-2 row-span-2 row-start-1 text-[28px] font-semibold leading-none tracking-tight text-fg sm:mt-2">
+        {value}
+      </p>
+      <div className="mt-1 text-[13px] text-fg-subtle sm:mt-3">{children}</div>
+    </Card>
+  )
+}
+
+function JobRow({ job, now }) {
+  const [open, setOpen] = useState(false)
+  const [detail, setDetail] = useState(null)
+  const panelId = useId()
+
+  const failed = job.status === 'failed'
+  const active = isActive(job)
+  const took = !active && job.completed_at ? elapsedBetween(job.started_at, job.completed_at) : null
+  const started = parseApiDate(job.started_at)
+
+  // The list endpoint leaves out the error text, so fetch it only when asked for.
+  const toggle = async () => {
+    const next = !open
+    setOpen(next)
+    if (!next || detail) return
+    setDetail({ loading: true })
     try {
-      const jobsRes = await endpoints.jobs.getByUser()
-      const jobs = jobsRes.data
-      const active = jobs.find(j => j.status === 'running' || j.status === 'pending')
-      
-      if (active) {
-        try {
-          const detailRes = await endpoints.jobs.getById(active.id)
-          setActiveJob(detailRes.data)
-        } catch (err) {
-          console.error('Failed to load active job details:', err)
-          setActiveJob(active)
-        }
-      } else {
-        setActiveJob(null)
-      }
-      
-      setImgError(false)
-      const filtered = filter === 'all' ? jobs : jobs.filter(j => j.status === filter)
-      setRecentJobs(filtered.slice(0, 20))
-      setStats({
-        total: jobs.length,
-        success: jobs.filter(j => j.status === 'success').length,
-        failed: jobs.filter(j => j.status === 'failed').length,
-        running: jobs.filter(j => j.status === 'running').length,
-      })
+      const { data } = await endpoints.jobs.getById(job.id)
+      setDetail({ message: data?.error_message || 'The server did not record a reason for this failure.' })
     } catch (error) {
-      console.error('Failed to load data:', error)
-    } finally {
-      setLoading(false)
+      setDetail({ message: errorMessage(error, 'Could not load the details.') })
     }
   }
 
-  useEffect(() => {
-    loadData()
-    const interval = setInterval(loadData, 3000)
-    return () => clearInterval(interval)
-  }, [filter])
-
-  return { stats, recentJobs, activeJob, imgError, setImgError, filter, setFilter, loading, loadData }
-}
-
-const statusConfig = {
-  success: { label: 'Success', dot: 'bg-success', text: 'text-success' },
-  failed: { label: 'Failed', dot: 'bg-error', text: 'text-error' },
-  running: { label: 'Syncing', dot: 'bg-primary', text: 'text-primary' },
-  pending: { label: 'Pending', dot: 'bg-warning', text: 'text-warning' },
-}
-
-function formatDirection(source, target) {
-  const s = source === 'spotify' ? 'Spotify' : 'YT Music'
-  const t = target === 'spotify' ? 'Spotify' : 'YT Music'
-  return `${s} → ${t}`
-}
-
-function formatTimeAgo(dateStr) {
-  if (!dateStr) return 'N/A'
-  const diff = Date.now() - new Date(dateStr).getTime()
-  const minutes = Math.floor(diff / 60000)
-  if (minutes < 1) return 'Just now'
-  if (minutes < 60) return `${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h ago`
-  return `${Math.floor(hours / 24)}d ago`
-}
-
-function ActiveJobBanner({ activeJob, imgError, setImgError }) {
-  if (!activeJob) return null
   return (
-    <div className="border border-outline-variant p-unit-4 mb-unit-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-unit-3">
-          <div className="w-2 h-2 bg-primary" />
-          <div>
-            <div className="text-sm font-medium">Sync in Progress</div>
-            <div className="text-xs text-on-surface-variant">{formatDirection(activeJob.source_service, activeJob.target_service)}</div>
-          </div>
-        </div>
-        <div className="flex items-center gap-unit-6">
-          <div className="text-right">
-            <div className="text-label-xs text-on-surface-variant uppercase">Progress</div>
-            <div className="text-sm font-bold">{activeJob.progress_percentage}%</div>
-          </div>
-          <div className="text-right">
-            <div className="text-label-xs text-on-surface-variant uppercase">Tracks</div>
-            <div className="text-sm font-bold text-success">+{activeJob.added_tracks || 0}</div>
-          </div>
-          <div className="w-48 h-[1px] bg-outline-variant relative">
-            <div className="h-full bg-primary transition-all duration-500 absolute top-0 left-0" style={{ width: `${activeJob.progress_percentage}%` }} />
-          </div>
-        </div>
-      </div>
-      <div className="mt-unit-3 pt-unit-3 border-t border-outline-variant flex items-center gap-unit-3">
-        {activeJob.current_track_image_url && !imgError ? (
-          <img src={activeJob.current_track_image_url} alt="Album art" loading="lazy" onError={() => setImgError(true)} className="w-10 h-10 object-cover flex-shrink-0" />
-        ) : (
-          <div className="w-10 h-10 border border-outline-variant flex items-center justify-center flex-shrink-0">
-            <span className="text-lg">♪</span>
-          </div>
-        )}
-        <div className="min-w-0">
-          {activeJob.current_playlist_name && (
-            <div className="text-xs text-on-surface-variant truncate">Playlist: <span className="text-white">{activeJob.current_playlist_name}</span></div>
-          )}
-          {activeJob.current_track_name && (
-            <div className="text-xs text-on-surface-variant truncate mt-[2px]">
-              <span className="text-primary">→</span> Now: <span className="text-white font-medium">{activeJob.current_track_name}</span>
-              {activeJob.current_track_artist && <span className="text-on-surface-variant"> — {activeJob.current_track_artist}</span>}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function StatCard({ label, value, accent }) {
-  return (
-    <div className="border border-outline-variant p-unit-4">
-      <div className="text-label-sm text-on-surface-variant uppercase mb-unit-1">{label}</div>
-      <div className={`text-headline-md ${accent || 'text-white'}`}>{value}</div>
-    </div>
-  )
-}
-
-function SaaSQuotaBanner() {
-  return (
-    <div className="border border-outline-variant p-unit-6 bg-neutral-900/40 mb-unit-6 flex flex-col md:flex-row md:items-center justify-between gap-unit-4">
-      <div>
-        <div className="flex items-center gap-unit-2 mb-unit-1">
-          <span className="text-label-xs font-mono font-bold tracking-widest text-on-surface-variant uppercase">Current Tier</span>
-          <span className="bg-white text-black text-[10px] font-mono font-black tracking-widest px-unit-1.5 py-0.5 uppercase">PRO PLAN</span>
-        </div>
-        <h2 className="text-sm font-bold text-white mb-unit-3">Monthly Usage Quota</h2>
-        <div className="flex items-center gap-unit-4">
-          <div className="w-64 h-2 bg-neutral-800 border border-neutral-700 relative">
-            <div className="h-full bg-white transition-all duration-1000" style={{ width: '78.5%' }} />
-          </div>
-          <span className="text-xs text-on-surface-variant font-mono">7,850 / 10,000 tracks (78.5%)</span>
-        </div>
-      </div>
-      <button className="px-unit-6 py-unit-2 bg-white text-black text-xs font-bold uppercase tracking-wider hover:bg-neutral-200 transition-colors border border-white">
-        Upgrade Plan
-      </button>
-    </div>
-  )
-}
-
-function SelfHostedSystemCard() {
-  return (
-    <div className="border border-outline-variant p-unit-6 bg-neutral-900/40 mb-unit-6">
-      <div className="flex items-center justify-between mb-unit-4">
-        <div className="flex items-center gap-unit-2">
-          <div className="w-2.5 h-2.5 bg-success animate-pulse" />
-          <span className="text-xs font-mono font-bold uppercase tracking-widest text-success">Self-Hosted Instance: ONLINE</span>
-        </div>
-        <span className="text-label-xs font-mono text-on-surface-variant">Version 2.0.0</span>
-      </div>
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-unit-4">
-        <div className="border border-neutral-800 p-unit-3 bg-black">
-          <div className="text-[10px] font-mono uppercase text-on-surface-variant tracking-wider mb-unit-1">CPU Load</div>
-          <div className="text-sm font-bold text-white font-mono">12%</div>
-        </div>
-        <div className="border border-neutral-800 p-unit-3 bg-black">
-          <div className="text-[10px] font-mono uppercase text-on-surface-variant tracking-wider mb-unit-1">RAM Util</div>
-          <div className="text-sm font-bold text-white font-mono">45%</div>
-        </div>
-        <div className="border border-neutral-800 p-unit-3 bg-black">
-          <div className="text-[10px] font-mono uppercase text-on-surface-variant tracking-wider mb-unit-1">DB Storage</div>
-          <div className="text-sm font-bold text-white font-mono">24 MB</div>
-        </div>
-        <div className="border border-neutral-800 p-unit-3 bg-black">
-          <div className="text-[10px] font-mono uppercase text-on-surface-variant tracking-wider mb-unit-1">Workers</div>
-          <div className="text-sm font-bold text-white font-mono">4 Active</div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-export default function Dashboard() {
-  const [reviewJob, setReviewJob] = useState(null)
-  const { stats, recentJobs, activeJob, imgError, setImgError, filter, setFilter, loading, loadData } = useDashboardData()
-
-  if (reviewJob) {
-    return (
-      <MismatchReview
-        jobId={reviewJob.id}
-        targetService={reviewJob.targetService}
-        onBack={() => {
-          setReviewJob(null)
-          loadData()
-        }}
-      />
-    )
-  }
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="text-center">
-          <div className="w-6 h-6 border border-outline-variant border-t-primary mx-auto mb-unit-3" />
-          <p className="text-sm text-on-surface-variant">Loading dashboard...</p>
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <div className="min-h-screen bg-black text-white">
-      <div className="px-unit-8 py-unit-6 border-b border-outline-variant">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-headline-md font-bold tracking-tight">Dashboard</h1>
-          </div>
-          <div className="flex items-center gap-unit-4">
-            <button className="w-8 h-8 border border-outline-variant flex items-center justify-center hover:border-white/30 transition-colors">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-              </svg>
-            </button>
-            <div className="w-8 h-8 border border-outline-variant flex items-center justify-center">
-              <span className="text-xs font-mono font-medium">{IS_HOSTED ? 'U' : 'H'}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="p-unit-8">
-        <ActiveJobBanner activeJob={activeJob} imgError={imgError} setImgError={setImgError} />
-
-        {IS_HOSTED ? <SaaSQuotaBanner /> : <SelfHostedSystemCard />}
-
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-unit-4 mb-unit-8">
-          <StatCard label={IS_HOSTED ? "Total Syncs" : "Total Local Syncs"} value={stats.total} />
-          <StatCard label="Successful" value={stats.success} accent="text-success" />
-          <StatCard label="Failed" value={stats.failed} accent="text-error" />
-          <StatCard label="Running" value={stats.running} accent="text-primary" />
+    <li className="border-t border-line first:border-t-0">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-5 py-3.5">
+        <div className="w-[104px] shrink-0">
+          <StatusBadge status={job.status} />
         </div>
 
-        <div className="border border-outline-variant bg-neutral-900/10">
-          <div className="flex items-center justify-between px-unit-4 py-unit-3 border-b border-outline-variant">
-            <h2 className="text-sm font-bold uppercase tracking-wider">Sync History</h2>
-            <div className="flex items-center gap-unit-1">
-              {['all', 'success', 'failed', 'running'].map(key => (
-                <button
-                  key={key}
-                  onClick={() => setFilter(key)}
-                  className={`px-unit-2 py-unit-1 text-xs font-mono uppercase transition-colors ${
-                    filter === key ? 'text-white bg-white/[0.05]' : 'text-on-surface-variant hover:text-white'
-                  }`}
-                >
-                  {key.charAt(0).toUpperCase() + key.slice(1)}
-                </button>
+        <div className="min-w-0 flex-1 basis-56">
+          <Direction source={job.source_service} target={job.target_service} className="text-sm font-medium text-fg" />
+          <p className="mt-0.5 truncate text-[13px] text-fg-subtle">
+            {job.job_type === 'scheduled_sync' ? 'Scheduled' : 'Manual'}
+            {started && (
+              <>
+                {' · '}
+                <time dateTime={started.toISOString()} title={formatDateTime(started)}>
+                  {timeAgo(started, now)}
+                </time>
+              </>
+            )}
+            {took && ` · took ${took}`}
+          </p>
+        </div>
 
-              ))}
-            </div>
-          </div>
-
-          {recentJobs.length === 0 ? (
-            <div className="text-center py-unit-16">
-              <div className="text-label-sm text-on-surface-variant mb-unit-1">No sync jobs yet</div>
-              <div className="text-xs text-outline">Start your first sync from the Sync tab</div>
-            </div>
+        <div className="flex shrink-0 items-center gap-2.5">
+          {active ? (
+            <span className="tnum font-mono text-[13px] text-fg-muted">{job.progress_percentage || 0}%</span>
           ) : (
-            <div>
-              {recentJobs.map(job => {
-                const status = statusConfig[job.status] || statusConfig.pending
-                return (
-                  <div key={job.id} className="flex items-center justify-between px-unit-4 py-unit-3 border-b border-outline-variant last:border-b-0 hover:bg-white/[0.02] transition-colors">
-                    <div className="flex items-center gap-unit-4">
-                      <div className={`${status.dot} w-1.5 h-1.5`} />
-                      <div>
-                        <div className="text-sm font-bold">{formatDirection(job.source_service, job.target_service)}</div>
-                        <div className="text-xs text-on-surface-variant">
-                          {job.added_tracks || 0} added · {job.failed_tracks || 0} failed · {job.total_tracks || 0} total
-                          {job.failed_tracks > 0 && (
-                            <button
-                              onClick={() => setReviewJob({ id: job.id, targetService: job.target_service })}
-                              className="ml-unit-2 px-unit-2 py-unit-0.5 border border-white/20 hover:border-white text-[10px] text-white font-mono uppercase font-semibold transition-colors"
-                            >
-                              Review
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-xs text-on-surface-variant font-mono">{formatTimeAgo(job.started_at)}</div>
-                      {job.completed_at && (
-                        <div className="text-xs text-outline font-mono">{Math.round((new Date(job.completed_at) - new Date(job.started_at)) / 1000)}s</div>
-                      )}
-                      {job.error_message && (
-                        <div className="text-xs text-error max-w-[200px] truncate">{job.error_message}</div>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
+            <span className="tnum text-[13px] text-fg-muted">
+              <span className="font-medium text-fg">{formatCount(job.added_tracks)}</span> matched
+            </span>
+          )}
+          {job.failed_tracks > 0 && (
+            <Link to={`/review/${job.id}`} className="rounded-full transition-opacity hover:opacity-80">
+              <Badge tone="warning">
+                <span className="tnum">{formatCount(job.failed_tracks)}</span> to review
+              </Badge>
+            </Link>
+          )}
+          {failed && (
+            <button
+              type="button"
+              onClick={toggle}
+              aria-expanded={open}
+              aria-controls={panelId}
+              className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[13px] font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+            >
+              Why?
+              <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} aria-hidden="true" />
+            </button>
           )}
         </div>
       </div>
+
+      {failed && open && (
+        <div id={panelId} className="px-5 pb-4">
+          {detail?.loading ? (
+            <Skeleton className="h-11 w-full" />
+          ) : (
+            <p className="break-words rounded-lg border border-danger/20 bg-danger/10 px-3 py-2.5 font-mono text-[13px] leading-relaxed text-fg">
+              {detail?.message}
+            </p>
+          )}
+        </div>
+      )}
+    </li>
+  )
+}
+
+function LoadingState() {
+  return (
+    <div aria-busy="true" aria-label="Loading your syncs">
+      <div className="grid gap-4 sm:grid-cols-3">
+        {[0, 1, 2].map((key) => (
+          <Card key={key} className="p-5">
+            <Skeleton className="h-3.5 w-24" />
+            <Skeleton className="mt-3 h-7 w-16" />
+            <Skeleton className="mt-4 h-3.5 w-32" />
+          </Card>
+        ))}
+      </div>
+      <Card className="mt-8 divide-y divide-line">
+        {[0, 1, 2, 3].map((key) => (
+          <div key={key} className="flex items-center gap-4 px-5 py-4">
+            <Skeleton className="h-5 w-20 rounded-full" />
+            <Skeleton className="h-4 w-48" />
+            <Skeleton className="ml-auto h-4 w-20" />
+          </div>
+        ))}
+      </Card>
     </div>
   )
 }
 
+const FILTERS = {
+  all: () => true,
+  success: (job) => job.status === 'success',
+  failed: (job) => job.status === 'failed',
+  review: (job) => job.failed_tracks > 0,
+}
+
+/** Overview: what is happening now, what needs attention, and what has run. */
+export default function Dashboard() {
+  const { connections, connectionsLoaded, jobs, jobsLoaded, activeJob } = useAppData()
+  const { connect, pending } = useConnect()
+  const now = useNow(30_000)
+  const [filter, setFilter] = useState('all')
+  const [expanded, setExpanded] = useState(false)
+
+  const totals = useMemo(() => summarizeJobs(jobs), [jobs])
+  const rate = matchRate(totals.matched, totals.toReview)
+  const counts = useMemo(
+    () => ({
+      success: jobs.filter(FILTERS.success).length,
+      failed: jobs.filter(FILTERS.failed).length,
+      review: jobs.filter(FILTERS.review).length,
+    }),
+    [jobs],
+  )
+
+  const loaded = connectionsLoaded && jobsLoaded
+  const firstRun = loaded && jobs.length === 0
+  const disconnected = connectionsLoaded ? SERVICE_IDS.filter((id) => !connections[id]) : []
+  const lastSuccess = jobs.find((job) => job.status === 'success')
+
+  const visible = jobs.filter(FILTERS[filter])
+  const rows = expanded ? visible : visible.slice(0, INITIAL_ROWS)
+
+  let description = 'Keep your Spotify and YouTube Music playlists in step.'
+  if (activeJob) description = 'A sync is running. You can leave this page; it carries on in the background.'
+  else if (lastSuccess) description = `Last successful sync started ${timeAgo(lastSuccess.started_at, now)}.`
+
+  return (
+    <Page
+      title="Overview"
+      description={description}
+      actions={
+        !firstRun && (
+          <Button variant="primary" href={hrefFor('/sync')}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            New sync
+          </Button>
+        )
+      }
+    >
+      {!loaded ? (
+        <LoadingState />
+      ) : (
+        <div className="space-y-8">
+          {firstRun && <SetupChecklist connections={connections} onConnect={connect} pending={pending} />}
+
+          {!firstRun &&
+            disconnected.map((service) => (
+              <Callout
+                key={service}
+                tone="warning"
+                icon={Unplug}
+                title={`${serviceName(service)} is not connected`}
+                action={
+                  <Button variant="secondary" size="sm" onClick={() => connect(service)} loading={pending === service}>
+                    Reconnect
+                  </Button>
+                }
+              >
+                Syncs that use it cannot run until you sign in again.
+              </Callout>
+            ))}
+
+          {activeJob && <LiveSyncCard job={activeJob} />}
+
+          {jobs.length > 0 && (
+            <>
+              <section aria-label="Totals">
+                <div className="grid gap-3 sm:grid-cols-3 sm:gap-4">
+                  <StatTile label="Tracks matched" value={formatCount(totals.matched)}>
+                    {rate == null ? 'No tracks processed yet' : `${rate}% matched without your help`}
+                  </StatTile>
+                  <StatTile label="Waiting for review" value={formatCount(totals.toReview)}>
+                    {totals.toReview > 0 ? (
+                      <Link to="/review" className="inline-flex items-center gap-1 font-medium text-accent underline-offset-4 hover:underline">
+                        Review them
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Link>
+                    ) : (
+                      'Nothing needs your attention'
+                    )}
+                  </StatTile>
+                  <StatTile label="Syncs run" value={formatCount(totals.syncs)}>
+                    {counts.success} completed
+                    {counts.failed > 0 && ` · ${counts.failed} failed`}
+                  </StatTile>
+                </div>
+                {jobs.length >= 50 && (
+                  <p className="mt-2.5 text-xs text-fg-subtle">Totals cover your 50 most recent syncs.</p>
+                )}
+              </section>
+
+              <section aria-labelledby="history-title">
+                <SectionHeading
+                  title={<span id="history-title">Recent syncs</span>}
+                  action={
+                    <Segmented
+                      label="Filter syncs"
+                      size="sm"
+                      value={filter}
+                      onChange={(value) => {
+                        setFilter(value)
+                        setExpanded(false)
+                      }}
+                      options={[
+                        { value: 'all', label: 'All', count: jobs.length },
+                        { value: 'success', label: 'Completed', count: counts.success },
+                        { value: 'failed', label: 'Failed', count: counts.failed },
+                        { value: 'review', label: 'To review', count: counts.review },
+                      ]}
+                    />
+                  }
+                />
+                <Card className="overflow-hidden">
+                  {rows.length > 0 ? (
+                    <ul>
+                      {rows.map((job) => (
+                        <JobRow key={job.id} job={job} now={now} />
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="flex flex-col items-center px-6 py-10 text-center">
+                      <History className="h-5 w-5 text-fg-subtle" aria-hidden="true" />
+                      <p className="mt-3 text-sm text-fg-muted">No syncs match this filter.</p>
+                    </div>
+                  )}
+                  {visible.length > INITIAL_ROWS && (
+                    <div className="border-t border-line px-3 py-2">
+                      <Button variant="ghost" size="sm" className="w-full" onClick={() => setExpanded((value) => !value)}>
+                        {expanded ? 'Show fewer' : `Show all ${visible.length}`}
+                      </Button>
+                    </div>
+                  )}
+                </Card>
+              </section>
+            </>
+          )}
+        </div>
+      )}
+    </Page>
+  )
+}
