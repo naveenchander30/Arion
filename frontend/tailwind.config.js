@@ -1,53 +1,110 @@
 /** @type {import('tailwindcss').Config} */
+
+// Colours are defined once as CSS variables in src/index.css (light + dark) and
+// exposed here, so every utility (bg-surface, text-fg-muted, border-line, ...)
+// follows the active theme and still supports opacity modifiers like bg-accent/10.
+const token = (name) => `rgb(var(--${name}) / <alpha-value>)`;
+
 export default {
-  content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
+  content: ["./index.html", "./src/**/*.{js,jsx}"],
+  darkMode: "class",
   theme: {
     extend: {
       colors: {
-        surface: '#131313',
-        'surface-dim': '#0a0a0a',
-        'surface-bright': '#1f1f1f',
-        'surface-container': '#1a1a1a',
-        'surface-container-high': '#222222',
-        'on-surface': '#e2e2e2',
-        'on-surface-variant': '#666666',
-        outline: '#444444',
-        'outline-variant': '#222222',
-        primary: '#ffffff',
-        'on-primary': '#000000',
-        secondary: '#c8c6c5',
-        error: '#ef4444',
-        success: '#22c55e',
-        warning: '#f59e0b',
+        canvas: token("canvas"),
+        surface: {
+          DEFAULT: token("surface"),
+          2: token("surface-2"),
+          3: token("surface-3"),
+        },
+        line: {
+          DEFAULT: token("line"),
+          strong: token("line-strong"),
+        },
+        fg: {
+          DEFAULT: token("fg"),
+          muted: token("fg-muted"),
+          subtle: token("fg-subtle"),
+        },
+        inverse: {
+          DEFAULT: token("inverse"),
+          fg: token("inverse-fg"),
+        },
+        accent: {
+          DEFAULT: token("accent"),
+          fg: token("accent-fg"),
+        },
+        success: token("success"),
+        warning: token("warning"),
+        danger: token("danger"),
+        chart: {
+          1: token("chart-1"),
+          2: token("chart-2"),
+          3: token("chart-3"),
+          4: token("chart-4"),
+        },
+        spotify: "#1ED760",
+        ytmusic: "#FF0033",
       },
       fontFamily: {
-        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
-        mono: ['JetBrains Mono', 'SF Mono', 'monospace'],
+        sans: [
+          '"Geist Variable"',
+          "ui-sans-serif",
+          "system-ui",
+          "-apple-system",
+          '"Segoe UI"',
+          "Roboto",
+          "sans-serif",
+        ],
+        mono: [
+          '"Geist Mono Variable"',
+          "ui-monospace",
+          '"SF Mono"',
+          "Menlo",
+          "Consolas",
+          "monospace",
+        ],
       },
       fontSize: {
-        'display-lg': ['72px', { lineHeight: '1.1', letterSpacing: '-0.04em', fontWeight: '800' }],
-        'headline-lg': ['40px', { lineHeight: '1.2', letterSpacing: '-0.02em', fontWeight: '700' }],
-        'headline-md': ['24px', { lineHeight: '1.3', letterSpacing: '-0.01em', fontWeight: '600' }],
-        'body-lg': ['18px', { lineHeight: '1.6', fontWeight: '400' }],
-        'body-md': ['16px', { lineHeight: '1.6', fontWeight: '400' }],
-        'label-md': ['14px', { lineHeight: '1.4', letterSpacing: '0.05em', fontWeight: '500' }],
-        'label-sm': ['12px', { lineHeight: '1.4', letterSpacing: '0.1em', fontWeight: '500' }],
+        "2xs": ["0.6875rem", { lineHeight: "1rem" }], // 11px, labels only
       },
-      spacing: {
-        'unit-1': '4px',
-        'unit-2': '8px',
-        'unit-4': '16px',
-        'unit-6': '24px',
-        'unit-8': '32px',
-        'unit-12': '48px',
-        'unit-16': '64px',
+      boxShadow: {
+        card: "var(--shadow-card)",
+        pop: "var(--shadow-pop)",
       },
-      borderRadius: {
-        DEFAULT: '0px',
-        none: '0px',
+      keyframes: {
+        "fade-up": {
+          from: { opacity: "0", transform: "translateY(6px)" },
+          to: { opacity: "1", transform: "translateY(0)" },
+        },
+        "fade-in": {
+          from: { opacity: "0" },
+          to: { opacity: "1" },
+        },
+        "scale-in": {
+          from: { opacity: "0", transform: "translateY(8px) scale(0.98)" },
+          to: { opacity: "1", transform: "translateY(0) scale(1)" },
+        },
+        shimmer: {
+          from: { backgroundPosition: "200% 0" },
+          to: { backgroundPosition: "-200% 0" },
+        },
+        "pulse-ring": {
+          "0%": { transform: "scale(1)", opacity: "0.55" },
+          "100%": { transform: "scale(2.6)", opacity: "0" },
+        },
+        indeterminate: {
+          "0%": { transform: "translateX(-100%)" },
+          "100%": { transform: "translateX(350%)" },
+        },
       },
-      borderWidth: {
-        DEFAULT: '1px',
+      animation: {
+        "fade-up": "fade-up 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both",
+        "fade-in": "fade-in 180ms ease-out both",
+        "scale-in": "scale-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both",
+        shimmer: "shimmer 1.6s linear infinite",
+        "pulse-ring": "pulse-ring 1.8s cubic-bezier(0.2, 0.6, 0.4, 1) infinite",
+        indeterminate: "indeterminate 1.4s ease-in-out infinite",
       },
     },
   },

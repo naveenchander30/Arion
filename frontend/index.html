@@ -1,24 +1,28 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="https://em-content.zobj.net/source/apple/391/musical-note_1f3b5.png"
-    />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap"
-      rel="stylesheet"
-    />
-    <title>MuSync - Transfer Your Music Library</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="theme-color" content="#09090b" />
+    <title>MuSync · Keep Spotify and YouTube Music in sync</title>
     <meta
       name="description"
-      content="Transfer playlists between Spotify and YouTube Music. Fast, reliable, and secure music synchronization."
+      content="Open-source playlist sync between Spotify and YouTube Music. Version-aware matching, a review queue for anything uncertain, and scheduled syncs. Self-hostable."
     />
+    <script>
+      // Apply the saved theme before first paint so there is no flash.
+      // Keep in sync with src/lib/theme.jsx.
+      (function () {
+        try {
+          var pref = localStorage.getItem("musync_theme") || "dark";
+          var dark =
+            pref === "dark" ||
+            (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          document.documentElement.classList.toggle("dark", dark);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
