@@ -21,7 +21,20 @@
 - **Alembic Migrations**: Structured database schema evolution.
 - **Resumable Syncs**: Checkpoint system to resume failed syncs from where they stopped.
 - **Real-Time Dashboard**: Live sync progress, track-by-track status updates, and history.
-- **Neo Design**: Minimalist, high-end dark UI with true black backgrounds, custom HSL styling, Inter typography, and micro-animations.
+- **Clean, Themed UI**: Dark and light themes, a live view of the sync in flight, a review queue you can work through from the keyboard, and a phone layout.
+- **Demo Mode**: Build the frontend with `VITE_DEMO_MODE=true` to get a version that runs every screen on made-up sample data, in the browser, with no accounts or server. Hosted builds offer the same from "Try the demo" on the landing page.
+
+## Screenshots
+
+| Overview | A sync in flight |
+|---|---|
+| ![Overview: totals and recent syncs](docs/screenshots/dashboard.png) | ![Sync screen with a sync running](docs/screenshots/sync-panel.png) |
+
+| Review queue | Landing page |
+|---|---|
+| ![Review queue with candidate matches and scores](docs/screenshots/review.png) | ![Landing page](docs/screenshots/landing-page.png) |
+
+Taken in demo mode: every playlist, track and number shown is sample data.
 
 ## Prerequisites
 
@@ -152,12 +165,15 @@ MuSync/
 ├── alembic.ini                # Alembic configuration
 ├── frontend/
 │   ├── src/
-│   │   ├── components/        # React components (Neo true-black UI design)
-│   │   ├── test/              # Vitest test suite
-│   │   ├── App.jsx            # Application routing & dashboard view
-│   │   ├── api.js             # Client-side API interactions
-│   │   └── index.css          # Styling tokens
-│   └── tailwind.config.js     # Tailwind configurations
+│   │   ├── components/        # Screens (overview, sync, review, schedules, settings) and ui/ building blocks
+│   │   ├── lib/               # Hash router, polling, formatting, theme and shared server state
+│   │   ├── demo/              # Sample data and the in-browser API behind demo mode
+│   │   ├── test/              # Vitest unit and component tests
+│   │   ├── App.jsx            # App shell, routing and sign-in gating
+│   │   ├── api.js             # API client and build-time mode flags
+│   │   └── index.css          # Design tokens for the light and dark themes
+│   ├── cypress/e2e/           # Browser tests (the API is stubbed)
+│   └── tailwind.config.js     # Tailwind theme mapped to the tokens
 ├── docker-compose.yml         # Container orchestration definitions
 ├── Dockerfile.backend         # Production Docker setup for Python service & Celery
 ├── Dockerfile.frontend        # Production Docker setup for React build
@@ -177,6 +193,9 @@ pytest tests/ -v
 cd frontend
 npm install
 npx vitest run
+
+# Frontend browser tests (run `npm run dev` in another terminal first)
+npm run test:e2e
 ```
 
 ## License
