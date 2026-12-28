@@ -120,22 +120,6 @@ export function formatCount(value) {
   return Number(value || 0).toLocaleString('en-US')
 }
 
-/**
- * Share of processed tracks that were matched automatically, as a whole percent.
- * Rounding never claims a clean sweep (or a total miss) that did not happen:
- * 469 of 471 is 99%, not 100%.
- */
-export function matchRate(matched, unmatched) {
-  const hits = matched || 0
-  const misses = unmatched || 0
-  const total = hits + misses
-  if (!total) return null
-  const rate = Math.round((hits / total) * 100)
-  if (rate === 100 && misses > 0) return 99
-  if (rate === 0 && hits > 0) return 1
-  return rate
-}
-
 /** Bucket a 0–1 matcher score for colour and wording. */
 export function confidenceLevel(score) {
   if (score >= 0.8) return 'high'

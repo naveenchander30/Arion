@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, CircleCheck, ExternalLink, RefreshCw, SearchX, TriangleAlert } from 'lucide-react'
 import { endpoints, errorMessage, IS_DEMO } from '../api'
-import { isActive, useAppData } from '../lib/appData'
+import { isActive, useAppData, waitingForReview } from '../lib/appData'
 import { cn } from '../lib/cn'
 import { AUTO_MATCH_THRESHOLD, serviceName } from '../lib/constants'
 import { candidateUrl, formatCount, formatTrackLength, parseTargetInput, timeAgo, videoTypeLabel } from '../lib/format'
@@ -19,7 +19,7 @@ const artistText = (artists) => (Array.isArray(artists) ? artists.filter(Boolean
 function ReviewIndex() {
   const { jobs, jobsLoaded } = useAppData()
   const now = useNow(60_000)
-  const waiting = jobs.filter((job) => job.failed_tracks > 0)
+  const waiting = jobs.filter((job) => waitingForReview(job) > 0)
 
   return (
     <Page
@@ -99,6 +99,7 @@ function CandidateRow({ number, candidate, targetService, primary, busy, disable
         <p className="truncate text-sm font-medium text-fg">{title}</p>
         <p className="truncate text-[13px] text-fg-muted">{artists || 'Unknown artist'}</p>
         {facts.length > 0 && <p className="truncate text-xs text-fg-subtle">{facts.join(' · ')}</p>}
+        {candidate.reasons?.length > 0 && <p className="mt-0.5 text-xs text-warning">{candidate.reasons.join(' · ')}</p>}
       </div>
       <Confidence score={candidate.match_score} />
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -233,24 +234,39 @@ function ReviewQueue({ jobId }) {
     setSelectedId(items[(index + delta + items.length) % items.length].id)
   }
 
-  const resolve = async (item, payload, key, label) => {
+  /** Answer one item, then move on to the next. */
+  const settle = async (item, key, request, { title, detail, failure }) => {
     if (working) return
     setWorking({ itemId: item.id, key })
     try {
-      await endpoints.sync.resolveMismatch(item.id, payload)
+      await request()
       const at = items.findIndex((entry) => entry.id === item.id)
       const remaining = items.filter((entry) => entry.id !== item.id)
       setItems(remaining)
       setSelectedId(remaining.length ? remaining[Math.min(at, remaining.length - 1)].id : null)
-      toast.success(`Added to ${item.playlist_name || 'the playlist'}`, label)
+      toast.success(title, detail)
       refreshJobs()
       focusRegion()
     } catch (error) {
-      toast.error('Could not add that track', errorMessage(error))
+      toast.error(failure, errorMessage(error))
     } finally {
       setWorking(null)
     }
   }
+
+  const resolve = (item, payload, key, detail) =>
+    settle(item, key, () => endpoints.sync.resolveMismatch(item.id, payload), {
+      title: `Added to ${item.playlist_name || 'the playlist'}`,
+      detail,
+      failure: 'Could not add that track',
+    })
+
+  const leaveOut = (item) =>
+    settle(item, 'leave-out', () => endpoints.sync.dismissMismatch(item.id), {
+      title: `Left out “${item.track_name}”`,
+      detail: 'Later syncs will leave it out too.',
+      failure: 'Could not leave that track out',
+    })
 
   const acceptCandidate = (item, candidate, position) => {
     const payload = targetService === 'ytmusic' ? { videoId: candidate.videoId } : { uri: candidate.uri }
@@ -330,9 +346,8 @@ function ReviewQueue({ jobId }) {
   }
 
   const candidates = selected?.candidates || []
-  const best = candidates[0]?.match_score
   const threshold = Math.round(AUTO_MATCH_THRESHOLD * 100)
-  const searchFailed = selected && selected.reason && selected.reason !== 'No match found'
+  const searchFailed = selected?.reason?.startsWith('The search failed')
   const busyHere = selected && working?.itemId === selected.id
 
   return (
@@ -468,13 +483,12 @@ function ReviewQueue({ jobId }) {
 
                 {searchFailed ? (
                   <Callout tone="danger" icon={TriangleAlert} title="The search for this track failed" className="mt-4">
-                    <span className="break-words font-mono text-[13px]">{selected.reason}</span>
+                    <span className="break-words">{selected.reason.replace(/^The search failed: /, '')}</span>
                   </Callout>
                 ) : (
                   <p className="mt-4 text-[13px] text-fg-subtle">
-                    {candidates.length === 0
-                      ? `${serviceName(targetService)} returned nothing for this track.`
-                      : `The closest result scored ${Math.round((best || 0) * 100)}%. MuSync only adds on its own at ${threshold}% or higher.`}
+                    <span className="font-medium text-fg-muted">{selected.reason}.</span>
+                    {candidates.length > 0 && ` MuSync only adds on its own at ${threshold}% or higher.`}
                   </p>
                 )}
               </div>
@@ -510,14 +524,23 @@ function ReviewQueue({ jobId }) {
                   busy={busyHere && working.key === 'custom'}
                   onSubmit={(payload) => resolve(selected, payload, 'custom', 'Added from the link you pasted.')}
                 />
-                {items.length > 1 && (
-                  <div className="flex justify-end">
+                <div className="flex justify-end gap-1.5">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => leaveOut(selected)}
+                    loading={busyHere && working.key === 'leave-out'}
+                    disabled={Boolean(working)}
+                  >
+                    Leave out for good
+                  </Button>
+                  {items.length > 1 && (
                     <Button variant="ghost" size="sm" onClick={() => move(1)} disabled={Boolean(working)}>
                       Skip for now
                       <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                     </Button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             </Card>
           )}

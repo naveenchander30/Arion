@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { connectService, endpoints, httpError, resetApiMock, serve, setMode } from '../api'
+import { connectSpotify, endpoints, httpError, resetApiMock, serve, setMode } from '../api'
 import Settings from '../components/Settings'
 import { renderWithProviders } from './utils'
 
@@ -19,10 +19,63 @@ describe('Settings', () => {
       const { user } = renderWithProviders(<Settings />)
 
       await user.click(await screen.findByRole('button', { name: 'Reconnect Spotify' }))
-      expect(connectService).toHaveBeenLastCalledWith('spotify')
+      expect(connectSpotify).toHaveBeenCalledTimes(1)
 
       await user.click(screen.getByRole('button', { name: 'Connect YouTube Music' }))
-      expect(connectService).toHaveBeenLastCalledWith('ytmusic')
+      expect(screen.getByRole('dialog', { name: 'Connect YouTube Music' })).toBeInTheDocument()
+    })
+
+    it('connects YouTube Music with pasted headers', async () => {
+      serve({ connections: { spotify: true, ytmusic: false } })
+      endpoints.connections.connectYtmusic
+        .mockRejectedValueOnce(httpError(400, 'There is no cookie in what you pasted.'))
+        .mockImplementationOnce(async () => {
+          serve({ accounts: { spotify: null, ytmusic: 'Neo' } })
+          return { data: { connected: true, account_name: 'Neo' } }
+        })
+      const { user } = renderWithProviders(<Settings />)
+      await user.click(await screen.findByRole('button', { name: 'Connect YouTube Music' }))
+      const dialog = within(screen.getByRole('dialog', { name: 'Connect YouTube Music' }))
+      expect(dialog.getByText(/full access to your Google account/)).toBeInTheDocument()
+
+      await user.click(dialog.getByRole('button', { name: 'Connect' }))
+      expect(dialog.getByRole('alert')).toHaveTextContent('Paste the request headers first.')
+      expect(endpoints.connections.connectYtmusic).not.toHaveBeenCalled()
+
+      await user.type(dialog.getByLabelText('Request headers'), 'cookie: x')
+      await user.click(dialog.getByRole('button', { name: 'Connect' }))
+      expect(await dialog.findByText('There is no cookie in what you pasted.')).toBeInTheDocument()
+
+      await user.click(dialog.getByRole('button', { name: 'Connect' }))
+      expect(await screen.findByText('Connected as Neo')).toBeInTheDocument()
+      expect(endpoints.connections.connectYtmusic).toHaveBeenLastCalledWith('cookie: x')
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('does not ask for a Google session on a server that refuses them', async () => {
+      serve({ connections: { spotify: true, ytmusic: false }, ytmusicAllowed: false })
+      const { user } = renderWithProviders(<Settings />)
+      await user.click(await screen.findByRole('button', { name: 'Connect YouTube Music' }))
+
+      expect(screen.getByRole('dialog')).toHaveTextContent('This server does not accept YouTube Music sign-ins')
+      expect(screen.queryByLabelText('Request headers')).not.toBeInTheDocument()
+    })
+
+    it('disconnects only after confirmation', async () => {
+      serve({ accounts: { spotify: 'neo', ytmusic: null } })
+      endpoints.connections.disconnect.mockImplementation(async () => {
+        serve({ connections: { spotify: false, ytmusic: true } })
+        return { data: { connected: false } }
+      })
+      const { user } = renderWithProviders(<Settings />)
+      expect(await screen.findByText('Connected as neo')).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Disconnect Spotify' }))
+      expect(endpoints.connections.disconnect).not.toHaveBeenCalled()
+      await user.click(within(screen.getByRole('dialog', { name: 'Disconnect Spotify?' })).getByRole('button', { name: 'Disconnect' }))
+
+      expect(endpoints.connections.disconnect).toHaveBeenCalledWith('spotify')
+      expect(await screen.findByRole('button', { name: 'Connect Spotify' })).toBeInTheDocument()
     })
   })
 

@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import { CalendarClock, Plus, Trash2, TriangleAlert } from 'lucide-react'
+import { CalendarClock, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import { endpoints, errorMessage } from '../api'
 import { useAppData } from '../lib/appData'
 import { cn } from '../lib/cn'
@@ -128,7 +128,57 @@ function NewScheduleDialog({ open, onClose, onCreated, connections }) {
   )
 }
 
-function ScheduleRow({ schedule, now, busy, onToggle, onInterval, onDelete }) {
+function RenameDialog({ schedule, onClose, onRename }) {
+  const [name, setName] = useState(schedule.name)
+  const [error, setError] = useState(null)
+
+  const submit = (event) => {
+    event.preventDefault()
+    const trimmed = name.trim()
+    if (!trimmed) setError('Give the schedule a name.')
+    else if (trimmed === schedule.name) onClose()
+    else onRename(trimmed)
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Rename schedule"
+      size="sm"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" type="submit" form="rename-schedule">
+            Rename
+          </Button>
+        </>
+      }
+    >
+      <form id="rename-schedule" onSubmit={submit} noValidate>
+        <Field label="Name" error={error}>
+          {(fieldProps) => (
+            <Input
+              {...fieldProps}
+              data-autofocus
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value)
+                setError(null)
+              }}
+              maxLength={80}
+              autoComplete="off"
+            />
+          )}
+        </Field>
+      </form>
+    </Dialog>
+  )
+}
+
+function ScheduleRow({ schedule, now, busy, onToggle, onInterval, onRename, onDelete }) {
   const known = SCHEDULE_PRESETS.some((preset) => preset.minutes === schedule.interval_minutes)
 
   return (
@@ -161,6 +211,9 @@ function ScheduleRow({ schedule, now, busy, onToggle, onInterval, onDelete }) {
             </option>
           ))}
         </Select>
+        <Button variant="ghost" size="icon" onClick={onRename} disabled={busy} aria-label={`Rename ${schedule.name}`} title="Rename">
+          <Pencil className="h-4 w-4" aria-hidden="true" />
+        </Button>
         <Button variant="ghost" size="icon" onClick={onDelete} disabled={busy} aria-label={`Delete ${schedule.name}`} title="Delete">
           <Trash2 className="h-4 w-4" aria-hidden="true" />
         </Button>
@@ -181,6 +234,7 @@ export default function SchedulerManager() {
   const [creating, setCreating] = useState(false)
   const [formKey, setFormKey] = useState(0)
   const [busyId, setBusyId] = useState(null)
+  const [renaming, setRenaming] = useState(null)
   const [deleting, setDeleting] = useState(null)
   const [deleteBusy, setDeleteBusy] = useState(false)
 
@@ -303,6 +357,7 @@ export default function SchedulerManager() {
                 onInterval={(minutes) =>
                   update(schedule, { interval_minutes: minutes }, `“${schedule.name}” now runs ${humanizeInterval(minutes).toLowerCase()}`)
                 }
+                onRename={() => setRenaming(schedule)}
                 onDelete={() => setDeleting(schedule)}
               />
             ))}
@@ -321,6 +376,17 @@ export default function SchedulerManager() {
           toast.success(`Created “${name}”`)
         }}
       />
+
+      {renaming && (
+        <RenameDialog
+          schedule={renaming}
+          onClose={() => setRenaming(null)}
+          onRename={(name) => {
+            setRenaming(null)
+            update(renaming, { name }, `Renamed to “${name}”`)
+          }}
+        />
+      )}
 
       <ConfirmDialog
         open={Boolean(deleting)}

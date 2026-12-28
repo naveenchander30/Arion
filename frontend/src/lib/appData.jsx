@@ -7,11 +7,15 @@ const AppDataContext = createContext(null)
 const ACTIVE_STATUSES = new Set(['running', 'pending'])
 export const isActive = (job) => ACTIVE_STATUSES.has(job?.status)
 
+/** Tracks of a sync that wait for a decision. A preview only predicts them; there is nothing to decide. */
+export const waitingForReview = (job) => (job?.dry_run ? 0 : job?.failed_tracks || 0)
+
 const pickListFields = (job) => ({
   status: job.status,
   progress_percentage: job.progress_percentage,
   added_tracks: job.added_tracks,
   failed_tracks: job.failed_tracks,
+  already_there: job.already_there,
   completed_at: job.completed_at,
 })
 
@@ -26,6 +30,8 @@ const AUTH_POLL_MS = 20_000
  */
 export function AppDataProvider({ children, onUnauthorized }) {
   const [connections, setConnections] = useState({ spotify: false, ytmusic: false })
+  const [accounts, setAccounts] = useState({ spotify: null, ytmusic: null })
+  const [ytmusicAllowed, setYtmusicAllowed] = useState(true)
   const [connectionsLoaded, setConnectionsLoaded] = useState(false)
   const [jobs, setJobs] = useState([])
   const [jobsLoaded, setJobsLoaded] = useState(false)
@@ -47,6 +53,8 @@ export function AppDataProvider({ children, onUnauthorized }) {
     try {
       const { data } = await endpoints.auth.status()
       setConnections({ spotify: Boolean(data?.spotify), ytmusic: Boolean(data?.ytmusic) })
+      setAccounts({ spotify: data?.accounts?.spotify || null, ytmusic: data?.accounts?.ytmusic || null })
+      setYtmusicAllowed(data?.ytmusic_allowed !== false)
       setConnectionsLoaded(true)
       setUnreachable(false)
     } catch (error) {
@@ -90,6 +98,8 @@ export function AppDataProvider({ children, onUnauthorized }) {
   const value = useMemo(
     () => ({
       connections,
+      accounts,
+      ytmusicAllowed,
       connectionsLoaded,
       jobs,
       jobsLoaded,
@@ -99,7 +109,7 @@ export function AppDataProvider({ children, onUnauthorized }) {
       refreshJobs,
       refreshConnections,
     }),
-    [connections, connectionsLoaded, jobs, jobsLoaded, activeJob, unreachable, refresh, refreshJobs, refreshConnections],
+    [connections, accounts, ytmusicAllowed, connectionsLoaded, jobs, jobsLoaded, activeJob, unreachable, refresh, refreshJobs, refreshConnections],
   )
 
   return <AppDataContext.Provider value={value}>{children}</AppDataContext.Provider>
@@ -111,13 +121,9 @@ export function useAppData() {
   return context
 }
 
-/** Totals across the jobs the API returned (it sends the 50 most recent). */
+/** Totals across the jobs the API returned (it sends the 50 most recent). Previews changed nothing, so they do not count. */
 export function summarizeJobs(jobs) {
-  let matched = 0
-  let toReview = 0
-  for (const job of jobs) {
-    matched += job.added_tracks || 0
-    toReview += job.failed_tracks || 0
-  }
-  return { syncs: jobs.length, matched, toReview }
+  const real = jobs.filter((job) => !job.dry_run)
+  const sum = (count) => real.reduce((total, job) => total + count(job), 0)
+  return { syncs: real.length, added: sum((job) => job.added_tracks || 0), toReview: sum(waitingForReview) }
 }

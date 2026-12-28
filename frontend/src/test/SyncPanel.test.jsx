@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { connectService, endpoints, httpError, resetApiMock, serve } from '../api'
+import { endpoints, httpError, resetApiMock, serve } from '../api'
 import SyncPanel from '../components/SyncPanel'
 import { apiTime, makeJob, MINUTE, NOW, renderWithProviders } from './utils'
 
@@ -25,7 +25,7 @@ describe('Sync', () => {
     expect(screen.getByText('Not connected')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Connect' }))
-    expect(connectService).toHaveBeenCalledWith('ytmusic')
+    expect(screen.getByRole('dialog', { name: 'Connect YouTube Music' })).toBeInTheDocument()
   })
 
   it('starts a Spotify to YouTube Music sync by default', async () => {
@@ -49,18 +49,18 @@ describe('Sync', () => {
 
     expect(screen.getByText('Ready to copy YouTube Music playlists to Spotify.')).toBeInTheDocument()
     const steps = screen.getByRole('region', { name: 'What happens' })
-    expect(steps).toHaveTextContent('Reads every playlist in your YouTube Music library.')
-    expect(steps).toHaveTextContent('Searches Spotify for each track')
-    expect(steps).toHaveTextContent('Adds matches that score 90% or higher')
+    expect(steps).toHaveTextContent('Reads every playlist in your YouTube Music library and skips the tracks Spotify already has.')
+    expect(steps).toHaveTextContent('Searches Spotify for the rest')
+    expect(steps).toHaveTextContent('Adds matches that score 86% or higher')
 
     await user.click(startButton())
     expect(endpoints.sync.ytToSpotify).toHaveBeenCalledTimes(1)
     expect(endpoints.sync.spotifyToYt).not.toHaveBeenCalled()
   })
 
-  it('tells the user what sync does not do yet', async () => {
+  it('says that running it again is safe', async () => {
     renderWithProviders(<SyncPanel />)
-    expect(await screen.findByText(/running the same sync twice can leave duplicates/)).toBeInTheDocument()
+    expect(await screen.findByText(/Running it again adds only what is\s+new/)).toBeInTheDocument()
   })
 
   it('explains a refused start and lets the user try again', async () => {
@@ -77,11 +77,10 @@ describe('Sync', () => {
     expect(sessionStorage.getItem('musync_started_job')).toBeNull()
   })
 
-  it('keeps the reason on screen when the server recorded the sync but could not queue it', async () => {
-    // What the backend does when its job queue is down: the sync exists as "pending", the request fails.
+  it('shows the sync that is already running when the server refuses a second one', async () => {
     endpoints.sync.spotifyToYt.mockImplementation(() => {
-      serve({ jobs: [makeJob({ id: 'orphan', status: 'pending', startedAgo: 20_000 })] })
-      return Promise.reject(httpError(500, null))
+      serve({ jobs: [makeJob({ id: 'other', status: 'pending', startedAgo: 20_000 })] })
+      return Promise.reject(httpError(409, 'A sync is already running. Wait for it to finish or cancel it first.'))
     })
     const { user } = renderWithProviders(<SyncPanel />)
     await screen.findByText('Ready to copy Spotify playlists to YouTube Music.')
@@ -89,10 +88,59 @@ describe('Sync', () => {
     await user.click(startButton())
 
     expect(await screen.findByText('Waiting for a worker')).toBeInTheDocument()
-    const alert = screen.getByRole('alert')
-    expect(alert).toHaveTextContent('The sync did not start')
-    expect(alert).toHaveTextContent('Could not start the sync. The server ran into an error (HTTP 500). Its log has the details.')
-    expect(screen.queryByRole('button', { name: 'Start sync' })).not.toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('A sync is already running.')
+  })
+
+  it('previews a sync, then runs it', async () => {
+    const preview = makeJob({ id: 'pre', dry_run: true, source_service: 'ytmusic', target_service: 'spotify', added_tracks: 2, failed_tracks: 1, already_there: 40 })
+    const playlists = [
+      {
+        playlist: 'Gym', creates_playlist: true, already_there: 0, to_add: 2, to_review: 1, left_out: 0,
+        tracks: [
+          { title: 'Redline', artists: 'Slow Comet', action: 'add', reason: null },
+          { title: 'Kaleido', artists: 'Orbit Youth', action: 'review', reason: '39 s longer' },
+        ],
+      },
+      { playlist: 'Sunday Slow', creates_playlist: false, already_there: 40, to_add: 0, to_review: 0, left_out: 0, tracks: [] },
+    ]
+    endpoints.sync.ytToSpotify.mockImplementationOnce(async () => {
+      serve({ jobs: [preview], details: { pre: { ...preview, preview: playlists, notes: ['"Old" was skipped.'] } } })
+      return { data: { job_id: 'pre' } }
+    })
+    const { user } = renderWithProviders(<SyncPanel />)
+    await screen.findByText('Ready to copy Spotify playlists to YouTube Music.')
+    await user.click(screen.getByRole('button', { name: /Swap direction/ }))
+    await user.click(screen.getByRole('button', { name: 'Preview' }))
+    expect(endpoints.sync.ytToSpotify).toHaveBeenLastCalledWith({ dryRun: true })
+
+    const result = await screen.findByRole('region', { name: 'Preview result' })
+    expect(result).toHaveTextContent('2 to add · 1 to review · 40 already there')
+    expect(result).toHaveTextContent('Nothing has been changed.')
+    expect(result).toHaveTextContent('"Old" was skipped.')
+    expect(result).toHaveTextContent('Kaleido Orbit Youth39 s longer')
+    expect(result).toHaveTextContent('and 1 more')
+    expect(within(result).queryByRole('link')).not.toBeInTheDocument()
+
+    await user.click(within(result).getByRole('button', { name: 'Run this sync' }))
+    expect(endpoints.sync.ytToSpotify).toHaveBeenLastCalledWith({ dryRun: false })
+  })
+
+  it('cancels a running sync and says what stays', async () => {
+    const live = makeJob({ id: 'live', status: 'running', added_tracks: 3, startedAgo: MINUTE })
+    sessionStorage.setItem('musync_started_job', 'live')
+    serve({ jobs: [live] })
+    endpoints.jobs.cancel.mockImplementation(async () => {
+      serve({ jobs: [{ ...live, status: 'cancelled' }] })
+      return { data: {} }
+    })
+    const { user } = renderWithProviders(<SyncPanel />)
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+
+    expect(endpoints.jobs.cancel).toHaveBeenCalledWith('live')
+    const result = await screen.findByRole('region', { name: 'Sync result' })
+    expect(result).toHaveTextContent('Sync cancelled')
+    expect(result).toHaveTextContent('3 added')
+    expect(result).toHaveTextContent('What was added stays.')
   })
 
   it('shows the running sync in place of the form', async () => {
@@ -102,7 +150,7 @@ describe('Sync', () => {
 
     expect(await screen.findByRole('region', { name: 'Sync in progress' })).toHaveTextContent('Sodium')
     expect(screen.queryByRole('button', { name: 'Start sync' })).not.toBeInTheDocument()
-    expect(screen.getByText(/You can start another sync when this one finishes/)).toBeInTheDocument()
+    expect(screen.getByText(/Cancelling keeps what it already added/)).toBeInTheDocument()
     expect(screen.queryByText(/has gone quiet|No worker/)).not.toBeInTheDocument()
   })
 
@@ -119,7 +167,8 @@ describe('Sync', () => {
 
     const result = await screen.findByRole('region', { name: 'Sync result' })
     expect(result).toHaveTextContent('Sync complete')
-    expect(result).toHaveTextContent('20 matched · 2 to review · took 1m 14s')
+    expect(result).toHaveTextContent('20 added · 2 to review')
+    expect(result).toHaveTextContent('Took 1m 14s')
     expect(within(result).getByRole('link', { name: 'Review 2 tracks' })).toHaveAttribute('href', '#/review/job-new')
 
     await user.click(within(result).getByRole('button', { name: 'Done' }))
@@ -142,16 +191,15 @@ describe('Sync', () => {
     expect(startButton()).toBeEnabled()
   })
 
-  it('warns when no worker picks a sync up, and lets the user start another', async () => {
+  it('warns when no worker picks a sync up, and offers to cancel it', async () => {
     serve({ jobs: [makeJob({ id: 'stuck', status: 'pending', startedAgo: 5 * MINUTE })] })
     const { user } = renderWithProviders(<SyncPanel />)
 
     expect(await screen.findByText('No worker has picked this sync up')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Start sync' })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Start another' }))
-    expect(screen.queryByText('No worker has picked this sync up')).not.toBeInTheDocument()
-    expect(startButton()).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(endpoints.jobs.cancel).toHaveBeenCalledWith('stuck')
   })
 
   it('does not cry wolf about a sync that was queued a moment ago', async () => {

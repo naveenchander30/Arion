@@ -13,67 +13,74 @@ import { Card, Eyebrow } from './ui/primitives'
 const SETUP_GUIDE_URL = `${REPO_URL}/blob/main/SETUP.md`
 const THRESHOLD = Math.round(AUTO_MATCH_THRESHOLD * 100)
 
-/** The four signals in a match score and their weights (backend/sync/matcher.py). */
+/** The signals in a match score and their weights (backend/sync/matcher.py). */
 const SIGNALS = [
   { name: 'Title', share: 50, color: 'bg-chart-1', note: 'Compared once version tags and featured artists are set aside.' },
-  { name: 'Artist', share: 30, color: 'bg-chart-2', note: 'Every credited artist is checked against the result.' },
-  { name: 'Album', share: 10, color: 'bg-chart-3', note: 'Compared when both sides name one.' },
-  { name: 'Length', share: 10, color: 'bg-chart-4', note: 'A difference under five seconds scores full marks.' },
+  { name: 'Artist', share: 35, color: 'bg-chart-2', note: 'Every credited artist is checked, whatever the order.' },
+  { name: 'Length', share: 15, color: 'bg-chart-3', note: 'A difference of up to three seconds scores full marks.' },
 ]
 
 const STEPS = [
   {
     icon: Plug,
     title: 'Connect both libraries',
-    body: 'Sign in with Spotify and with Google. MuSync keeps an encrypted token for each and never sees your password.',
+    body: 'Approve MuSync in Spotify, and hand it the session of your signed-in YouTube Music tab. Both are stored encrypted.',
   },
   {
     icon: ArrowLeftRight,
     title: 'Pick a direction',
-    body: 'A sync copies every playlist one way. Run the other direction as well to bring both libraries level.',
+    body: 'Preview what a sync would do, then run it. Run it again whenever you like: it only adds what is missing.',
   },
   {
     icon: ListChecks,
     title: 'Settle the close calls',
-    body: 'Tracks it is not sure about wait in a review queue, each with the closest results and how they scored.',
+    body: 'Tracks it is not sure about wait in a review queue with the closest results. Your answers are remembered.',
   },
 ]
 
 const RULES = [
   {
     title: 'Versions have to agree',
-    body: 'Live, remix, acoustic, cover and instrumental count as different recordings. If the two sides disagree, the score drops 40 points.',
+    body: 'Live, remix, acoustic, cover and instrumental count as different recordings. If the two sides disagree, the score cannot pass 60%.',
   },
   {
     title: 'Cover art settles close calls',
-    body: `Between 75% and ${THRESHOLD}%, the two covers are compared. Matching art adds 15 points. Clearly different art takes 20 away.`,
+    body: `From 78% up to ${THRESHOLD}%, the two covers are compared. Matching art tips the balance, unless the title, artist or length already spoke against it.`,
   },
   {
     title: `Below ${THRESHOLD}%, it waits for you`,
-    body: 'Nothing under the bar is added. The track goes to your review queue with its candidates and their scores.',
+    body: 'Nothing under the bar is added. The track goes to your review queue with its candidates and what speaks against each.',
   },
 ]
 
 const FAQ = [
   {
     q: 'What gets copied?',
-    a: 'Playlists and the tracks in them. Liked songs, saved albums and podcasts are left alone.',
+    a: 'Playlists and the tracks in them. From YouTube Music that includes Liked Music. Spotify’s Liked Songs, saved albums and podcasts are left alone.',
   },
   {
     q: 'Will it remove or reorder anything?',
     a: 'No. A sync only adds tracks to the target library. It never deletes, and it never touches the source.',
   },
   {
+    q: 'Can I run the same sync twice?',
+    a: 'Yes. It compares both playlists first and adds only what is missing, so a second run adds nothing. A sync that was cancelled or interrupted is finished by starting it again.',
+  },
+  {
     q: 'What happens to a track it cannot match?',
-    a: `It is held back. You see the closest results with their scores, and you can accept one, paste a link to the right track, or leave it out. Only matches at ${THRESHOLD}% or higher are added without asking.`,
+    a: `It is held back. You see the closest results with their scores, and you can accept one, paste a link to the right track, or leave it out for good. Only matches at ${THRESHOLD}% or higher are added without asking.`,
   },
   {
     q: 'Why would I need my own Spotify app?',
     a: 'Spotify limits each developer app to its owner and a handful of invited users. Registering your own app takes a few minutes and makes you the owner. Settings shows the redirect address to register and where to paste the keys.',
   },
   {
-    q: 'Where are my tokens kept?',
-    a: 'In the database of whichever MuSync server you use, encrypted at rest. If you self-host, that database is yours.',
+    q: 'How does it reach YouTube Music?',
+    a: 'YouTube Music has no public API. MuSync uses the open-source ytmusicapi library with the session of your signed-in browser. That session gives full access to your Google account, so only connect it to a server you run yourself. It is unofficial and can break when YouTube changes something.',
+  },
+  {
+    q: 'Where are my sign-ins kept?',
+    a: 'In the database of the MuSync server you use, encrypted. If you self-host, that database is yours.',
   },
   {
     q: 'Is MuSync affiliated with Spotify or YouTube?',
@@ -374,9 +381,9 @@ export default function LandingPage({ mode = 'hosted', onGetStarted, onTryDemo }
         <section id="self-host" className="scroll-mt-20 border-t border-line px-5 py-20 sm:px-8 sm:py-24">
           <div className="mx-auto grid max-w-[1120px] items-start gap-x-16 gap-y-10 lg:grid-cols-[1fr_440px]">
             <div>
-              <SectionIntro eyebrow="Self-host" title="Your server, your tokens, your API keys.">
-                MuSync is built to run on a machine you control. Your tokens sit in your own database, and the sync runs
-                under API credentials that belong to you.
+              <SectionIntro eyebrow="Self-host" title="Your server, your sign-ins, your API keys.">
+                MuSync is built to run on a machine you control. Your sign-ins stay in your own database, and nobody else
+                can use them.
               </SectionIntro>
               <div className="mt-8 flex flex-wrap gap-3">
                 <Button variant="primary" href={SETUP_GUIDE_URL} target="_blank" rel="noreferrer">
@@ -393,10 +400,9 @@ export default function LandingPage({ mode = 'hosted', onGetStarted, onTryDemo }
               <h3 className="text-[15px] font-semibold tracking-tight text-fg">What you need</h3>
               <ul className="mt-4 space-y-3">
                 {[
-                  ['PostgreSQL', 'for accounts, tokens and sync history'],
-                  ['Redis', 'for the background job queue'],
-                  ['A Spotify developer app', 'its client ID and secret'],
-                  ['A Google Cloud OAuth client', 'for YouTube Music sign-in'],
+                  ['Docker', 'which brings the app, PostgreSQL and Redis up with one command'],
+                  ['A Spotify developer app', 'for its client ID and secret'],
+                  ['A signed-in browser', 'to connect YouTube Music'],
                 ].map(([name, purpose]) => (
                   <li key={name} className="flex gap-3 text-sm">
                     <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />

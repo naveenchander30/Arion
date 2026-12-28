@@ -8,7 +8,6 @@ import {
   formatTrackLength,
   humanizeInterval,
   initials,
-  matchRate,
   parseApiDate,
   parseTargetInput,
   timeAgo,
@@ -164,27 +163,10 @@ describe('humanizeInterval', () => {
   })
 })
 
-describe('formatCount and matchRate', () => {
+describe('formatCount', () => {
   it('groups thousands and treats a missing count as zero', () => {
     expect(formatCount(1_234_567)).toBe('1,234,567')
     expect(formatCount(null)).toBe('0')
-  })
-
-  it('gives the share of processed tracks that needed no help', () => {
-    expect(matchRate(90, 10)).toBe(90)
-    expect(matchRate(1, 2)).toBe(33)
-    expect(matchRate(5, undefined)).toBe(100)
-  })
-
-  it('has no rate before any track was processed', () => {
-    expect(matchRate(0, 0)).toBeNull()
-  })
-
-  it('never rounds to a perfect score, or to zero, that did not happen', () => {
-    expect(matchRate(469, 2)).toBe(99)
-    expect(matchRate(1000, 0)).toBe(100)
-    expect(matchRate(1, 999)).toBe(1)
-    expect(matchRate(0, 12)).toBe(0)
   })
 })
 

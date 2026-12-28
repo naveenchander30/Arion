@@ -71,30 +71,35 @@ export function exitDemo() {
 /**
  * Read what an OAuth redirect left in the address bar, store it and tidy the
  * URL. Call once, before the first render.
- *  - /?token=…&user_id=…&username=…    after Google or GitHub sign-in (hosted mode)
- *  - /dashboard?auth=spotify_success   after connecting a music service
- * Returns { signedIn, connected } where `connected` is a service id or null.
+ *  - /#token=…&user_id=…&username=…   after Google or GitHub sign-in (hosted mode)
+ *  - /?auth=spotify_success           after connecting Spotify; also spotify_failed,
+ *                                     and spotify_setup when the server has no Spotify app
+ * Returns { signedIn, auth } where `auth` is one of those values or null.
  */
 export function consumeAuthRedirect() {
   const params = new URLSearchParams(window.location.search)
-  const result = { signedIn: false, connected: null }
+  const result = { signedIn: false, auth: null }
 
-  const token = params.get('token')
-  const userId = params.get('user_id')
+  // The session arrives in the fragment, which browsers never send to a server or a log.
+  const session = new URLSearchParams(window.location.hash.slice(1))
+  const token = session.get('token')
+  const userId = session.get('user_id')
   if (token && userId) {
-    setStoredAuth(token, userId, params.get('username'))
+    setStoredAuth(token, userId, session.get('username'))
     result.signedIn = true
   }
 
   const auth = params.get('auth')
-  if (auth === 'spotify_success') result.connected = 'spotify'
-  if (auth === 'ytmusic_success') result.connected = 'ytmusic'
+  if (['spotify_success', 'spotify_failed', 'spotify_setup'].includes(auth)) result.auth = auth
 
   if (result.signedIn || auth) {
     // Go back to the screen the user was on when they left to connect.
     const returnTo = read(sessionStorage, RETURN_KEY)
     write(sessionStorage, RETURN_KEY, null)
-    const hash = result.connected && returnTo ? returnTo : window.location.hash
+    let hash = window.location.hash
+    if (result.signedIn) hash = ''
+    else if (auth === 'spotify_setup') hash = '#/settings'
+    else if (returnTo) hash = returnTo
     window.history.replaceState({}, document.title, `${import.meta.env.BASE_URL}${hash}`)
   }
 
@@ -113,19 +118,21 @@ api.interceptors.request.use((config) => {
   return config
 })
 
-const withUser = (path) => `${path}?user_id=${encodeURIComponent(getStoredUserId())}`
-
 const liveEndpoints = {
   health: () => api.get('/api/health'),
 
   auth: {
     register: (data) => api.post('/auth/register', data),
     login: (data) => api.post('/auth/login', data),
-    status: () => api.get(withUser('/api/auth/status')),
-    spotifyLogin: () => `${API_BASE}${withUser('/auth/spotify/login')}`,
-    ytmusicLogin: () => `${API_BASE}${withUser('/auth/ytmusic/login')}`,
+    status: () => api.get('/api/auth/status'),
     googleLogin: () => `${API_BASE}/auth/login/google`,
     githubLogin: () => `${API_BASE}/auth/login/github`,
+  },
+
+  connections: {
+    spotifyTicket: () => api.post('/api/connections/spotify/ticket'),
+    connectYtmusic: (headers) => api.post('/api/connections/ytmusic', { headers }),
+    disconnect: (service) => api.delete(`/api/connections/${service}`),
   },
 
   settings: {
@@ -134,19 +141,21 @@ const liveEndpoints = {
   },
 
   sync: {
-    spotifyToYt: () => api.post('/api/sync/spotify-to-ytmusic', { user_id: getStoredUserId() }),
-    ytToSpotify: () => api.post('/api/sync/ytmusic-to-spotify', { user_id: getStoredUserId() }),
+    spotifyToYt: (options) => api.post('/api/sync/spotify-to-ytmusic', { dry_run: Boolean(options?.dryRun) }),
+    ytToSpotify: (options) => api.post('/api/sync/ytmusic-to-spotify', { dry_run: Boolean(options?.dryRun) }),
     getReview: (jobId) => api.get(`/api/sync/review/${jobId}`),
     resolveMismatch: (failedTrackId, data) => api.post(`/api/sync/resolve/${failedTrackId}`, data),
+    dismissMismatch: (failedTrackId) => api.post(`/api/sync/dismiss/${failedTrackId}`),
   },
 
   jobs: {
     getById: (jobId) => api.get(`/api/jobs/${jobId}`),
     getByUser: () => api.get(`/api/jobs/user/${encodeURIComponent(getStoredUserId())}`),
+    cancel: (jobId) => api.post(`/api/jobs/${jobId}/cancel`),
   },
 
   scheduler: {
-    create: (data) => api.post('/api/scheduler/create', { ...data, user_id: getStoredUserId() }),
+    create: (data) => api.post('/api/scheduler/create', data),
     getByUser: () => api.get(`/api/scheduler/jobs/${encodeURIComponent(getStoredUserId())}`),
     update: (jobId, data) => api.put(`/api/scheduler/jobs/${jobId}`, data),
     delete: (jobId) => api.delete(`/api/scheduler/jobs/${jobId}`),
@@ -157,27 +166,21 @@ const demo = IS_DEMO ? createDemoApi() : null
 
 export const endpoints = demo ? demo.endpoints : liveEndpoints
 
-/** The OAuth redirect URI to register in a Spotify developer app for this deployment. */
-export function spotifyRedirectUri() {
-  const origin = API_BASE || window.location.origin
-  return `${origin}/auth/spotify/callback`
+/** Demo mode: flip the simulated connection. */
+export function connectDemo(service) {
+  demo.controls.setConnected(service, true)
 }
 
-/**
- * Begin connecting a music service. In the real app this leaves the page for
- * the provider's consent screen; the returned promise resolves to `false`.
- * In demo mode it flips the simulated connection and resolves to `true` so
- * the caller can refresh in place.
- */
-export async function connectService(service) {
-  if (demo) {
-    demo.controls.setConnected(service, true)
-    return true
+/** Leave the page for Spotify's consent screen. */
+export async function connectSpotify() {
+  let query = ''
+  if (getStoredToken()) {
+    // A page load cannot carry the Authorization header, so take a one-minute ticket along.
+    const { data } = await endpoints.connections.spotifyTicket()
+    query = `?ticket=${encodeURIComponent(data.ticket)}`
   }
-  const url = service === 'spotify' ? endpoints.auth.spotifyLogin() : endpoints.auth.ytmusicLogin()
   write(sessionStorage, RETURN_KEY, window.location.hash)
-  window.location.assign(url)
-  return false
+  window.location.assign(`${API_BASE}/auth/spotify/login${query}`)
 }
 
 /** Sign-in with an identity provider (hosted mode). Leaves the page. */

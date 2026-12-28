@@ -1,11 +1,12 @@
 import { useId, useMemo, useState } from 'react'
 import { ArrowRight, Check, ChevronDown, History, Plus, Unplug } from 'lucide-react'
 import { endpoints, errorMessage } from '../api'
-import { isActive, summarizeJobs, useAppData } from '../lib/appData'
+import { isActive, summarizeJobs, useAppData, waitingForReview } from '../lib/appData'
 import { cn } from '../lib/cn'
 import { SERVICE_IDS, serviceName } from '../lib/constants'
-import { elapsedBetween, formatCount, formatDateTime, matchRate, parseApiDate, timeAgo } from '../lib/format'
+import { elapsedBetween, formatCount, formatDateTime, parseApiDate, timeAgo } from '../lib/format'
 import { hrefFor, Link } from '../lib/router'
+import { useCancel } from '../lib/useCancel'
 import { useConnect } from '../lib/useConnect'
 import { useNow } from '../lib/useNow'
 import { Direction, ServiceIcon } from './brand'
@@ -66,7 +67,9 @@ function SetupChecklist({ connections, onConnect, pending }) {
             description={
               connections[service]
                 ? 'Connected.'
-                : `Sign in with ${service === 'spotify' ? 'Spotify' : 'Google'} so MuSync can read and add to your playlists.`
+                : service === 'spotify'
+                  ? 'Sign in with Spotify so MuSync can read and add to your playlists.'
+                  : 'Hand over the session of a browser that is signed in. Takes about a minute.'
             }
             action={
               !connections[service] && (
@@ -122,6 +125,7 @@ function JobRow({ job, now }) {
 
   const failed = job.status === 'failed'
   const active = isActive(job)
+  const toReview = waitingForReview(job)
   const took = !active && job.completed_at ? elapsedBetween(job.started_at, job.completed_at) : null
   const started = parseApiDate(job.started_at)
 
@@ -149,7 +153,7 @@ function JobRow({ job, now }) {
         <div className="min-w-0 flex-1 basis-56">
           <Direction source={job.source_service} target={job.target_service} className="text-sm font-medium text-fg" />
           <p className="mt-0.5 truncate text-[13px] text-fg-subtle">
-            {job.job_type === 'scheduled_sync' ? 'Scheduled' : 'Manual'}
+            {job.dry_run ? 'Preview' : job.job_type === 'scheduled_sync' ? 'Scheduled' : 'Manual'}
             {started && (
               <>
                 {' · '}
@@ -165,15 +169,17 @@ function JobRow({ job, now }) {
         <div className="flex shrink-0 items-center gap-2.5">
           {active ? (
             <span className="tnum font-mono text-[13px] text-fg-muted">{job.progress_percentage || 0}%</span>
+          ) : job.status === 'success' && !job.dry_run && !job.added_tracks && !toReview && job.already_there > 0 ? (
+            <span className="text-[13px] text-fg-muted">Already up to date</span>
           ) : (
             <span className="tnum text-[13px] text-fg-muted">
-              <span className="font-medium text-fg">{formatCount(job.added_tracks)}</span> matched
+              <span className="font-medium text-fg">{formatCount(job.added_tracks)}</span> {job.dry_run ? 'to add' : 'added'}
             </span>
           )}
-          {job.failed_tracks > 0 && (
+          {toReview > 0 && (
             <Link to={`/review/${job.id}`} className="rounded-full transition-opacity hover:opacity-80">
               <Badge tone="warning">
-                <span className="tnum">{formatCount(job.failed_tracks)}</span> to review
+                <span className="tnum">{formatCount(toReview)}</span> to review
               </Badge>
             </Link>
           )}
@@ -236,7 +242,7 @@ const FILTERS = {
   all: () => true,
   success: (job) => job.status === 'success',
   failed: (job) => job.status === 'failed',
-  review: (job) => job.failed_tracks > 0,
+  review: (job) => waitingForReview(job) > 0,
 }
 
 /** Overview: what is happening now, what needs attention, and what has run. */
@@ -248,7 +254,7 @@ export default function Dashboard() {
   const [expanded, setExpanded] = useState(false)
 
   const totals = useMemo(() => summarizeJobs(jobs), [jobs])
-  const rate = matchRate(totals.matched, totals.toReview)
+  const { cancel, cancelling } = useCancel(activeJob)
   const counts = useMemo(
     () => ({
       success: jobs.filter(FILTERS.success).length,
@@ -258,10 +264,13 @@ export default function Dashboard() {
     [jobs],
   )
 
+  const completed = jobs.filter((job) => FILTERS.success(job) && !job.dry_run).length
+  const failures = jobs.filter((job) => FILTERS.failed(job) && !job.dry_run).length
+
   const loaded = connectionsLoaded && jobsLoaded
   const firstRun = loaded && jobs.length === 0
   const disconnected = connectionsLoaded ? SERVICE_IDS.filter((id) => !connections[id]) : []
-  const lastSuccess = jobs.find((job) => job.status === 'success')
+  const lastSuccess = jobs.find((job) => job.status === 'success' && !job.dry_run)
 
   const visible = jobs.filter(FILTERS[filter])
   const rows = expanded ? visible : visible.slice(0, INITIAL_ROWS)
@@ -306,14 +315,14 @@ export default function Dashboard() {
               </Callout>
             ))}
 
-          {activeJob && <LiveSyncCard job={activeJob} />}
+          {activeJob && <LiveSyncCard job={activeJob} onCancel={cancel} cancelling={cancelling} />}
 
           {jobs.length > 0 && (
             <>
               <section aria-label="Totals">
                 <div className="grid gap-3 sm:grid-cols-3 sm:gap-4">
-                  <StatTile label="Tracks matched" value={formatCount(totals.matched)}>
-                    {rate == null ? 'No tracks processed yet' : `${rate}% matched without your help`}
+                  <StatTile label="Tracks added" value={formatCount(totals.added)}>
+                    {totals.added > 0 ? 'Across your recent syncs' : 'Nothing added yet'}
                   </StatTile>
                   <StatTile label="Waiting for review" value={formatCount(totals.toReview)}>
                     {totals.toReview > 0 ? (
@@ -326,8 +335,8 @@ export default function Dashboard() {
                     )}
                   </StatTile>
                   <StatTile label="Syncs run" value={formatCount(totals.syncs)}>
-                    {counts.success} completed
-                    {counts.failed > 0 && ` · ${counts.failed} failed`}
+                    {completed} completed
+                    {failures > 0 && ` · ${failures} failed`}
                   </StatTile>
                 </div>
                 {jobs.length >= 50 && (

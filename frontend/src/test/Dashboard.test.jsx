@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { connectService, endpoints, httpError, resetApiMock, serve } from '../api'
+import { connectSpotify as goToSpotify, endpoints, httpError, resetApiMock, serve } from '../api'
 import Dashboard from '../components/Dashboard'
 import { DAY, HOUR, makeJob, MINUTE, NOW, renderWithProviders } from './utils'
 
@@ -37,9 +37,9 @@ describe('Overview', () => {
 
       const [connectSpotify, connectYouTube] = within(setup).getAllByRole('button', { name: 'Connect' })
       await user.click(connectSpotify)
-      expect(connectService).toHaveBeenLastCalledWith('spotify')
+      expect(goToSpotify).toHaveBeenCalledTimes(1)
       await user.click(connectYouTube)
-      expect(connectService).toHaveBeenLastCalledWith('ytmusic')
+      expect(screen.getByRole('dialog', { name: 'Connect YouTube Music' })).toBeInTheDocument()
     })
 
     it('points to the sync screen once both are connected', async () => {
@@ -64,9 +64,9 @@ describe('Overview', () => {
       renderWithProviders(<Dashboard />)
       const totals = await screen.findByRole('region', { name: 'Totals' })
 
-      // 412 + 86 + 57 matched, 4 + 1 held back.
+      // 412 + 86 + 57 added, 4 + 1 held back.
       expect(within(totals).getByText('555')).toBeInTheDocument()
-      expect(within(totals).getByText('99% matched without your help')).toBeInTheDocument()
+      expect(within(totals).getByText('Across your recent syncs')).toBeInTheDocument()
       expect(within(totals).getByText('5')).toBeInTheDocument()
       expect(within(totals).getByRole('link', { name: /Review them/ })).toHaveAttribute('href', '#/review')
       expect(within(totals).getByText('3')).toBeInTheDocument()
@@ -89,7 +89,7 @@ describe('Overview', () => {
       expect(rows[0]).toHaveTextContent('Completed')
       expect(rows[0]).toHaveTextContent('Spotify to YouTube Music')
       expect(rows[0]).toHaveTextContent('Scheduled · 6h ago · took 5m')
-      expect(rows[0]).toHaveTextContent('412 matched')
+      expect(rows[0]).toHaveTextContent('412 added')
       expect(within(rows[0]).getByRole('link', { name: '4 to review' })).toHaveAttribute('href', '#/review/nightly')
 
       expect(rows[1]).toHaveTextContent('Manual · 1d ago · took 5m')
@@ -98,6 +98,29 @@ describe('Overview', () => {
       expect(rows[2]).toHaveTextContent('Failed')
       expect(rows[2]).toHaveTextContent('Manual · 3d ago')
       expect(within(rows[2]).queryByRole('link')).not.toBeInTheDocument()
+    })
+
+    it('labels previews and keeps them out of the totals', async () => {
+      serve({ jobs: [makeJob({ id: 'p', dry_run: true, added_tracks: 30, failed_tracks: 2 }), nightly()] })
+      renderWithProviders(<Dashboard />)
+      await screen.findByText('Recent syncs')
+
+      const [preview] = screen.getAllByRole('listitem')
+      expect(preview).toHaveTextContent('Preview')
+      expect(preview).toHaveTextContent('30 to add')
+      expect(within(preview).queryByRole('link')).not.toBeInTheDocument()
+      expect(within(screen.getByRole('region', { name: 'Totals' })).getByText('412')).toBeInTheDocument()
+    })
+
+    it('says when a sync had nothing to add, and when one was cancelled', async () => {
+      serve({ jobs: [makeJob({ already_there: 470 }), makeJob({ status: 'cancelled', added_tracks: 8 })] })
+      renderWithProviders(<Dashboard />)
+      await screen.findByText('Recent syncs')
+
+      const rows = screen.getAllByRole('listitem')
+      expect(rows[0]).toHaveTextContent('Already up to date')
+      expect(rows[1]).toHaveTextContent('Cancelled')
+      expect(rows[1]).toHaveTextContent('8 added')
     })
 
     it('filters the history', async () => {
@@ -168,7 +191,7 @@ describe('Overview', () => {
     expect(await screen.findByText('YouTube Music is not connected')).toBeInTheDocument()
     expect(screen.queryByText('Spotify is not connected')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Reconnect' }))
-    expect(connectService).toHaveBeenCalledWith('ytmusic')
+    expect(screen.getByRole('dialog', { name: 'Connect YouTube Music' })).toBeInTheDocument()
   })
 
   it('shows the sync in flight with the track it is on', async () => {

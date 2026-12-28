@@ -23,12 +23,11 @@ import { DemoBanner, MobileNav, MobileTopBar, Page } from './components/layout'
 import Button from './components/ui/Button'
 import { Callout, EmptyState } from './components/ui/primitives'
 import { useToast } from './components/ui/Toast'
-import { AppDataProvider, useAppData } from './lib/appData'
-import { serviceName } from './lib/constants'
+import { AppDataProvider, useAppData, waitingForReview } from './lib/appData'
 import { hrefFor, navigate, useRoute } from './lib/router'
-import { useConnect } from './lib/useConnect'
+import { ConnectProvider, useConnect } from './lib/useConnect'
 
-const NO_REDIRECT = { signedIn: false, connected: null }
+const NO_REDIRECT = { signedIn: false, auth: null }
 
 function NotFound() {
   return (
@@ -48,7 +47,7 @@ function NotFound() {
 }
 
 /** The signed-in app: navigation, the current screen and app-wide notices. */
-function Shell({ connectedService, username, canLogOut, onLogout }) {
+function Shell({ authResult, username, canLogOut, onLogout }) {
   const route = useRoute()
   const toast = useToast()
   const { connections, connectionsLoaded, jobs, unreachable } = useAppData()
@@ -56,19 +55,21 @@ function Shell({ connectedService, username, canLogOut, onLogout }) {
   const mainRef = useRef(null)
   const announced = useRef(false)
 
-  // Confirm that the trip to Spotify or Google and back actually worked.
+  // Say how the trip to Spotify and back went.
   useEffect(() => {
-    if (!connectedService || announced.current) return
+    if (!authResult || announced.current) return
     announced.current = true
-    toast.success(`${serviceName(connectedService)} connected`)
-  }, [connectedService, toast])
+    if (authResult === 'spotify_success') toast.success('Spotify connected')
+    else if (authResult === 'spotify_setup') toast.error('Add your Spotify app first', 'Spotify needs a client ID and secret. Enter them on this page.')
+    else toast.error('Spotify was not connected', 'Access was declined, or the client ID and secret are not right. Check them in Settings.')
+  }, [authResult, toast])
 
   // A new screen starts at the top.
   useEffect(() => {
     mainRef.current?.scrollTo?.(0, 0)
   }, [route.path])
 
-  const reviewCount = useMemo(() => jobs.reduce((total, job) => total + (job.failed_tracks || 0), 0), [jobs])
+  const reviewCount = useMemo(() => jobs.reduce((total, job) => total + waitingForReview(job), 0), [jobs])
 
   let screen
   if (route.name === 'overview') screen = <Dashboard />
@@ -175,12 +176,14 @@ export default function App({ redirect = NO_REDIRECT }) {
 
   return (
     <AppDataProvider onUnauthorized={handleUnauthorized}>
-      <Shell
-        connectedService={redirect.connected}
-        username={getStoredUsername()}
-        canLogOut={signedIn && !IS_DEMO}
-        onLogout={handleLogout}
-      />
+      <ConnectProvider>
+        <Shell
+          authResult={redirect.auth}
+          username={getStoredUsername()}
+          canLogOut={signedIn && !IS_DEMO}
+          onLogout={handleLogout}
+        />
+      </ConnectProvider>
     </AppDataProvider>
   )
 }

@@ -80,7 +80,7 @@ export function buildScript() {
   return steps
 }
 
-const ytCandidate = (title, artists, album, seconds, score, videoType, id) => ({
+const ytCandidate = (title, artists, album, seconds, score, videoType, id, reasons) => ({
   title,
   artists,
   album_name: album,
@@ -89,9 +89,10 @@ const ytCandidate = (title, artists, album, seconds, score, videoType, id) => ({
   videoId: id,
   videoType,
   match_score: score,
+  reasons,
 })
 
-const spotifyCandidate = (title, artists, album, seconds, score, id) => ({
+const spotifyCandidate = (title, artists, album, seconds, score, id, reasons) => ({
   title,
   artists,
   album_name: album,
@@ -99,12 +100,13 @@ const spotifyCandidate = (title, artists, album, seconds, score, id) => ({
   thumbnail_url: coverArt(`${album}${artists[0]}`),
   uri: `spotify:track:${id}`,
   match_score: score,
+  reasons,
 })
 
 /**
  * Review-queue entries keyed by the track title that produces them. Each one
- * shows a different reason a match is held back: live vs studio, a remaster,
- * a featured artist, a cover, and nothing found at all.
+ * shows a different reason a match is held back: another length, a studio take,
+ * a remix, a cover, and nothing found at all.
  */
 export const REVIEW_TEMPLATES = {
   'Paper Planets (Live at Red Rocks)': {
@@ -112,9 +114,9 @@ export const REVIEW_TEMPLATES = {
     query_album_name: 'Live at Red Rocks',
     query_isrc: 'XXLT02400311',
     candidates: [
-      ytCandidate('Paper Planets (Live)', ['The Lanterns'], 'Red Rocks Sessions', 254, 0.874, 'MUSIC_VIDEO_TYPE_ATV', 'pPl4n3tsLv1'),
-      ytCandidate('Paper Planets', ['The Lanterns'], 'Paper Planets', 221, 0.612, 'MUSIC_VIDEO_TYPE_ATV', 'pPl4n3tsSt2'),
-      ytCandidate('Paper Planets (Acoustic Cover)', ['Mira Sol'], '', 198, 0.318, 'MUSIC_VIDEO_TYPE_UGC', 'pPl4n3tsCv3'),
+      ytCandidate('Paper Planets (Live)', ['The Lanterns'], 'Red Rocks Sessions', 318, 0.84, 'MUSIC_VIDEO_TYPE_ATV', 'pPl4n3tsLv1', ['64 s longer']),
+      ytCandidate('Paper Planets', ['The Lanterns'], 'Paper Planets', 221, 0.6, 'MUSIC_VIDEO_TYPE_ATV', 'pPl4n3tsSt2', ['Not the live version', '33 s shorter']),
+      ytCandidate('Paper Planets (Acoustic Cover)', ['Mira Sol'], '', 198, 0.52, 'MUSIC_VIDEO_TYPE_UGC', 'pPl4n3tsCv3', ['Different version: acoustic, cover', 'Different artist']),
     ],
   },
   'Hollow Coast': {
@@ -128,8 +130,8 @@ export const REVIEW_TEMPLATES = {
     query_album_name: 'Rooms (Deluxe)',
     query_isrc: 'XXMF01100094',
     candidates: [
-      ytCandidate('Slow Weather', ['Marlowe Finch'], 'Rooms', 243, 0.842, 'MUSIC_VIDEO_TYPE_ATV', 'sl0wWthr001'),
-      ytCandidate('Slow Weather (Remix)', ['Marlowe Finch', 'KLYN'], 'Rooms Remixed', 301, 0.455, 'MUSIC_VIDEO_TYPE_ATV', 'sl0wWthr002'),
+      ytCandidate('Slow Weather', ['Marlowe Finch'], 'Rooms', 291, 0.84, 'MUSIC_VIDEO_TYPE_ATV', 'sl0wWthr001', ['48 s longer']),
+      ytCandidate('Slow Weather (Remix)', ['Marlowe Finch', 'KLYN'], 'Rooms Remixed', 301, 0.6, 'MUSIC_VIDEO_TYPE_ATV', 'sl0wWthr002', ['Different version: remix', '58 s longer']),
     ],
   },
   'Kaleido (feat. Ines Maro)': {
@@ -137,8 +139,8 @@ export const REVIEW_TEMPLATES = {
     query_album_name: 'Kaleido',
     query_isrc: 'XXOY02500178',
     candidates: [
-      ytCandidate('Kaleido', ['Orbit Youth'], 'Kaleido', 187, 0.791, 'MUSIC_VIDEO_TYPE_OMV', 'kal31d0vid1'),
-      ytCandidate('Kaleido (Instrumental)', ['Orbit Youth'], 'Kaleido (Instrumentals)', 187, 0.402, 'MUSIC_VIDEO_TYPE_ATV', 'kal31d0ins2'),
+      ytCandidate('Kaleido', ['Orbit Youth'], 'Kaleido', 226, 0.84, 'MUSIC_VIDEO_TYPE_OMV', 'kal31d0vid1', ['39 s longer']),
+      ytCandidate('Kaleido (Instrumental)', ['Orbit Youth'], 'Kaleido (Instrumentals)', 187, 0.6, 'MUSIC_VIDEO_TYPE_ATV', 'kal31d0ins2', ['Different version: instrumental']),
     ],
   },
 }
@@ -149,7 +151,7 @@ export function reviewEntry(id, title, playlist) {
     id,
     track_name: title,
     artist_names: template.artist_names,
-    reason: 'No match found',
+    reason: template.candidates[0]?.reasons[0] || 'Nothing was found',
     playlist_name: playlist,
     query_album_name: template.query_album_name,
     query_isrc: template.query_isrc,
@@ -163,13 +165,13 @@ export const SPOTIFY_REVIEW = [
     id: 'demo-ft-sp-1',
     track_name: 'Afterimage (Official Video)',
     artist_names: 'Mira Sol',
-    reason: 'No match found',
+    reason: '17 s shorter',
     playlist_name: 'Liked on YouTube',
     query_album_name: null,
     query_isrc: null,
     candidates: [
-      spotifyCandidate('Afterimage', ['Mira Sol'], 'Soft Machines', 214, 0.861, '4aFt3r1mag3MiraSolDm01'),
-      spotifyCandidate('Afterimage - Live', ['Mira Sol'], 'Soft Machines (Live)', 262, 0.447, '4aFt3r1mag3MiraSolDm02'),
+      spotifyCandidate('Afterimage', ['Mira Sol'], 'Soft Machines', 214, 0.84, '4aFt3r1mag3MiraSolDm01', ['17 s shorter']),
+      spotifyCandidate('Afterimage - Live', ['Mira Sol'], 'Soft Machines (Live)', 262, 0.6, '4aFt3r1mag3MiraSolDm02', ['Different version: live', '31 s longer']),
     ],
   },
 ]

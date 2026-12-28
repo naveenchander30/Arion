@@ -11,6 +11,7 @@ const hollowCoast = () =>
   makeReviewItem({
     id: 'ft-2',
     track_name: 'Hollow Coast',
+    reason: 'Nothing was found',
     artist_names: 'Sable & The Tide',
     playlist_name: 'Sunday Slow',
     query_album_name: 'Hollow Coast EP',
@@ -100,17 +101,19 @@ describe('Review queue', () => {
     expect(card).toHaveTextContent('in Late Night Drive')
     expect(card).toHaveTextContent('The Lanterns · Live at Red Rocks')
     expect(card).toHaveTextContent('ISRC XXLT02400311')
-    expect(card).toHaveTextContent('The closest result scored 87%. MuSync only adds on its own at 90% or higher.')
+    expect(card).toHaveTextContent('64 s longer. MuSync only adds on its own at 86% or higher.')
     expect(card).toHaveTextContent('Closest on YouTube Music')
 
     const candidates = within(card).getAllByRole('listitem')
     expect(candidates).toHaveLength(2)
     expect(candidates[0]).toHaveTextContent('Paper Planets (Live)')
-    expect(candidates[0]).toHaveTextContent('Red Rocks Sessions · 4:14 · Official audio')
+    expect(candidates[0]).toHaveTextContent('Red Rocks Sessions · 5:18 · Official audio')
     expect(candidates[0]).toHaveTextContent('Close')
-    expect(candidates[0]).toHaveTextContent('87%')
+    expect(candidates[0]).toHaveTextContent('84%')
+    expect(candidates[0]).toHaveTextContent('64 s longer')
     expect(candidates[1]).toHaveTextContent('Possible')
-    expect(candidates[1]).toHaveTextContent('61%')
+    expect(candidates[1]).toHaveTextContent('60%')
+    expect(candidates[1]).toHaveTextContent('Not the live version · 33 s shorter')
 
     const listen = within(candidates[0]).getByRole('link', { name: 'Listen to Paper Planets (Live) on YouTube Music (opens in a new tab)' })
     expect(listen).toHaveAttribute('href', 'https://music.youtube.com/watch?v=pPl4n3tsLv1')
@@ -214,7 +217,7 @@ describe('Review queue', () => {
     expect(queue.getByRole('button', { name: /Paper Planets/ })).toHaveAttribute('aria-current', 'true')
 
     await user.click(queue.getByRole('button', { name: /Kaleido/ }))
-    expect(deciding('Kaleido (feat. Ines Maro)')).toHaveTextContent('The closest result scored 79%')
+    expect(deciding('Kaleido (feat. Ines Maro)')).toHaveTextContent('MuSync only adds on its own at 86%')
     expect(queue.getByRole('button', { name: /Kaleido/ })).toHaveAttribute('aria-current', 'true')
 
     await user.click(screen.getByRole('button', { name: /Skip for now/ }))
@@ -225,17 +228,29 @@ describe('Review queue', () => {
   it('asks for a link when the search found nothing', async () => {
     openQueue([hollowCoast()])
 
-    expect(await screen.findByText('YouTube Music returned nothing for this track.')).toBeInTheDocument()
+    expect(await screen.findByText('Nothing was found.')).toBeInTheDocument()
     expect(screen.getByLabelText('Paste a link to the right track')).toBeInTheDocument()
     expect(screen.queryByText(/Closest on/)).not.toBeInTheDocument()
   })
 
   it('shows the error when the search itself failed', async () => {
-    openQueue([makeReviewItem({ id: 'ft-7', reason: 'YouTube Music search failed: HTTP 429', candidates: [] })])
+    openQueue([makeReviewItem({ id: 'ft-7', reason: 'The search failed: YouTube Music answered HTTP 429', candidates: [] })])
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('The search for this track failed')
-    expect(alert).toHaveTextContent('YouTube Music search failed: HTTP 429')
+    expect(alert).toHaveTextContent('YouTube Music answered HTTP 429')
+  })
+
+  it('leaves a track out for good, and moves on', async () => {
+    const { user } = openQueue()
+    await screen.findByRole('group', { name: 'Review queue, 3 tracks left' })
+
+    await user.click(screen.getByRole('button', { name: 'Leave out for good' }))
+
+    expect(endpoints.sync.dismissMismatch).toHaveBeenCalledWith('ft-1')
+    expect(endpoints.sync.resolveMismatch).not.toHaveBeenCalled()
+    expect(await screen.findByRole('group', { name: 'Review queue, 2 tracks left' })).toBeInTheDocument()
+    expect(screen.getByText('Later syncs will leave it out too.')).toBeInTheDocument()
   })
 
   it('keeps the track in the queue when adding it fails', async () => {

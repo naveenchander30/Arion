@@ -8,8 +8,8 @@ const AGE_LIMIT_MS = 12 * 3600_000
 /**
  * Decide whether an in-flight job has probably died.
  *
- * The API has no heartbeat and no cancel, so a job whose worker crashed stays
- * "running" for ever. We call it stalled when it has waited in the queue too
+ * The server closes a dead job when the next sync starts, or after ten silent
+ * minutes. This tells the user sooner: the job has waited in the queue too
  * long, has reported nothing new for several minutes, or is implausibly old.
  * Returns null, 'queued' or 'silent'.
  */

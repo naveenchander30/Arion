@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { ToastProvider } from '../components/ui/Toast'
 import { AppDataProvider } from '../lib/appData'
 import { ThemeProvider } from '../lib/theme'
+import { ConnectProvider } from '../lib/useConnect'
 
 /** The moment every time-dependent test pretends it is: 27 May 2026, 12:00 UTC. */
 export const NOW = Date.UTC(2026, 4, 27, 12, 0, 0)
@@ -21,7 +22,13 @@ export const DAY = 24 * HOUR
  */
 export function renderWithProviders(ui, { appData = true, onUnauthorized } = {}) {
   const user = userEvent.setup()
-  const tree = appData ? <AppDataProvider onUnauthorized={onUnauthorized}>{ui}</AppDataProvider> : ui
+  const tree = appData ? (
+    <AppDataProvider onUnauthorized={onUnauthorized}>
+      <ConnectProvider>{ui}</ConnectProvider>
+    </AppDataProvider>
+  ) : (
+    ui
+  )
   const view = render(
     <ThemeProvider>
       <ToastProvider>{tree}</ToastProvider>
@@ -46,6 +53,8 @@ export function makeJob(overrides = {}) {
     progress_percentage: active ? 0 : 100,
     added_tracks: 0,
     failed_tracks: 0,
+    already_there: 0,
+    dry_run: false,
     started_at: apiTime(startedAgo),
     completed_at: active ? null : apiTime(startedAgo - 5 * MINUTE),
     ...rest,
@@ -59,7 +68,7 @@ export function makeReviewItem(overrides = {}) {
     id: `ft-${sequence}`,
     track_name: 'Paper Planets (Live at Red Rocks)',
     artist_names: 'The Lanterns',
-    reason: 'No match found',
+    reason: '64 s longer',
     playlist_name: 'Late Night Drive',
     query_album_name: 'Live at Red Rocks',
     query_isrc: 'XXLT02400311',
@@ -68,11 +77,12 @@ export function makeReviewItem(overrides = {}) {
         title: 'Paper Planets (Live)',
         artists: ['The Lanterns'],
         album_name: 'Red Rocks Sessions',
-        duration_ms: 254_000,
+        duration_ms: 318_000,
         thumbnail_url: '',
         videoId: 'pPl4n3tsLv1',
         videoType: 'MUSIC_VIDEO_TYPE_ATV',
-        match_score: 0.874,
+        match_score: 0.84,
+        reasons: ['64 s longer'],
       },
       {
         title: 'Paper Planets',
@@ -82,7 +92,8 @@ export function makeReviewItem(overrides = {}) {
         thumbnail_url: '',
         videoId: 'pPl4n3tsSt2',
         videoType: 'MUSIC_VIDEO_TYPE_ATV',
-        match_score: 0.612,
+        match_score: 0.6,
+        reasons: ['Not the live version', '33 s shorter'],
       },
     ],
     ...overrides,

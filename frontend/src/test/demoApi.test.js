@@ -38,7 +38,9 @@ describe('demo API', () => {
       expect(Object.keys(job).sort()).toEqual(
         [
           'added_tracks',
+          'already_there',
           'completed_at',
+          'dry_run',
           'failed_tracks',
           'id',
           'job_type',
@@ -81,7 +83,7 @@ describe('demo API', () => {
     const held = script.filter((step) => step.review).length
 
     const started = await ok(demo.endpoints.sync.spotifyToYt())
-    expect(started).toEqual({ job_id: expect.any(String), status: 'started', message: expect.any(String) })
+    expect(started).toEqual({ job_id: expect.any(String), status: 'started', dry_run: false, message: expect.any(String) })
 
     let [job] = await ok(demo.endpoints.jobs.getByUser())
     expect(job).toMatchObject({ id: started.job_id, status: 'pending', progress_percentage: 0, completed_at: null })
@@ -107,7 +109,7 @@ describe('demo API', () => {
         id: expect.any(String),
         track_name: expect.any(String),
         artist_names: expect.any(String),
-        reason: 'No match found',
+        reason: expect.any(String),
         playlist_name: expect.any(String),
         candidates: expect.any(Array),
       }),
@@ -117,9 +119,9 @@ describe('demo API', () => {
   it('refuses to start a sync while a service is disconnected', async () => {
     demo.controls.setConnected('ytmusic', false)
     const error = await failure(demo.endpoints.sync.spotifyToYt())
-    expect(error.response.status).toBe(400)
+    expect(error.response.status).toBe(409)
 
-    expect(await ok(demo.endpoints.auth.status())).toEqual({ user_id: 'demo_user', spotify: true, ytmusic: false })
+    expect(await ok(demo.endpoints.auth.status())).toMatchObject({ spotify: true, ytmusic: false, accounts: { ytmusic: null } })
   })
 
   it('moves a resolved track from "to review" to "matched"', async () => {
@@ -181,10 +183,66 @@ describe('demo API', () => {
 
   it('clears both Spotify keys when either is missing, as the server does', async () => {
     await ok(demo.endpoints.settings.saveSpotify({ spotify_client_id: 'abc', spotify_client_secret: 's3cret' }))
-    expect(await ok(demo.endpoints.settings.getSpotify())).toEqual({ spotify_client_id: 'abc', has_spotify_client_secret: true })
+    expect(await ok(demo.endpoints.settings.getSpotify())).toMatchObject({ spotify_client_id: 'abc', has_spotify_client_secret: true })
 
     await ok(demo.endpoints.settings.saveSpotify({ spotify_client_id: 'abc', spotify_client_secret: '' }))
-    expect(await ok(demo.endpoints.settings.getSpotify())).toEqual({ spotify_client_id: null, has_spotify_client_secret: false })
+    expect(await ok(demo.endpoints.settings.getSpotify())).toMatchObject({ spotify_client_id: null, has_spotify_client_secret: false })
+  })
+
+  const finish = () => vi.advanceTimersByTimeAsync(60_000)
+
+  it('previews without changing anything, then adds exactly what it announced', async () => {
+    const { job_id: previewId } = await ok(demo.endpoints.sync.spotifyToYt({ dryRun: true }))
+    await finish()
+    const preview = await ok(demo.endpoints.jobs.getById(previewId))
+    expect(preview).toMatchObject({ status: 'success', dry_run: true })
+    expect(preview.preview).toHaveLength(3)
+    expect(preview.preview.reduce((sum, entry) => sum + entry.to_add, 0)).toBe(preview.added_tracks)
+    expect(await ok(demo.endpoints.sync.getReview(previewId))).toEqual([])
+
+    const { job_id: syncId } = await ok(demo.endpoints.sync.spotifyToYt())
+    await finish()
+    expect((await ok(demo.endpoints.jobs.getById(syncId))).added_tracks).toBe(preview.added_tracks)
+  })
+
+  it('adds nothing the second time, and takes over the open questions', async () => {
+    const first = await ok(demo.endpoints.sync.spotifyToYt())
+    await finish()
+    const { added_tracks: added, failed_tracks: held } = await ok(demo.endpoints.jobs.getById(first.job_id))
+    // The sample sync had asked about the same tracks.
+    expect((await ok(demo.endpoints.jobs.getById('demo-job-nightly'))).failed_tracks).toBe(0)
+
+    const [chosen, dropped] = await ok(demo.endpoints.sync.getReview(first.job_id))
+    await ok(demo.endpoints.sync.resolveMismatch(chosen.id, { videoId: 'x' }))
+    await ok(demo.endpoints.sync.dismissMismatch(dropped.id))
+
+    const second = await ok(demo.endpoints.sync.spotifyToYt())
+    await finish()
+    expect(await ok(demo.endpoints.jobs.getById(second.job_id))).toMatchObject({
+      added_tracks: 0,
+      already_there: added + 1,
+      failed_tracks: held - 2,
+    })
+    expect((await ok(demo.endpoints.jobs.getById(first.job_id))).failed_tracks).toBe(0)
+  })
+
+  it('runs one sync at a time, and cancels it on request', async () => {
+    const { job_id: id } = await ok(demo.endpoints.sync.spotifyToYt())
+    await vi.advanceTimersByTimeAsync(5000)
+    expect((await failure(demo.endpoints.sync.ytToSpotify())).response.status).toBe(409)
+    expect((await failure(demo.endpoints.connections.disconnect('spotify'))).response.status).toBe(409)
+
+    expect(await ok(demo.endpoints.jobs.cancel(id))).toMatchObject({ cancel_requested: true })
+    const job = await ok(demo.endpoints.jobs.getById(id))
+    expect(job.status).toBe('cancelled')
+    expect(job.added_tracks).toBeGreaterThan(0)
+    expect(job.progress_percentage).toBeLessThan(100)
+    expect((await failure(demo.endpoints.jobs.cancel(id))).response.status).toBe(409)
+  })
+
+  it('renames a schedule', async () => {
+    const [schedule] = await ok(demo.endpoints.scheduler.getByUser())
+    expect(await ok(demo.endpoints.scheduler.update(schedule.id, { name: 'Mirror' }))).toMatchObject({ name: 'Mirror' })
   })
 
   it('hands out copies, so a screen cannot change the stored data by accident', async () => {

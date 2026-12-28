@@ -1,22 +1,21 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeftRight, ArrowRight, Check, Info, Play, TriangleAlert, X } from 'lucide-react'
+import { ArrowLeftRight, Eye, Info, Play, TriangleAlert } from 'lucide-react'
 import { endpoints, errorMessage } from '../api'
 import { isActive, useAppData } from '../lib/appData'
-import { cn } from '../lib/cn'
 import { AUTO_MATCH_THRESHOLD, otherService, serviceName } from '../lib/constants'
-import { elapsedBetween, formatCount } from '../lib/format'
-import { hrefFor } from '../lib/router'
+import { useCancel } from '../lib/useCancel'
 import { useConnect } from '../lib/useConnect'
 import { useNow } from '../lib/useNow'
 import { useStalled } from '../lib/useStalled'
 import { ServiceIcon } from './brand'
 import { Page } from './layout'
 import LiveSyncCard from './LiveSyncCard'
+import { PreviewResult, SyncResult } from './SyncResult'
 import Button from './ui/Button'
 import { Callout, Card, Dot, Eyebrow, Skeleton } from './ui/primitives'
 import { useToast } from './ui/Toast'
 
-function ServiceSlot({ role, service, connected, loaded, onConnect, pending }) {
+function ServiceSlot({ role, service, account, connected, loaded, onConnect, pending }) {
   return (
     <div className="min-w-0 flex-1 rounded-xl border border-line bg-surface-2/50 p-4">
       <Eyebrow>{role}</Eyebrow>
@@ -27,9 +26,9 @@ function ServiceSlot({ role, service, connected, loaded, onConnect, pending }) {
           {!loaded ? (
             <Skeleton className="mt-1.5 h-3 w-20" />
           ) : connected ? (
-            <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-fg-muted">
+            <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] text-fg-muted">
               <Dot tone="success" />
-              Connected
+              <span className="truncate">{account || 'Connected'}</span>
             </p>
           ) : (
             <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-warning">
@@ -62,55 +61,6 @@ function Step({ number, children }) {
   )
 }
 
-/** Shown after a sync that was started from this page has finished. */
-function SyncResult({ job, onDismiss }) {
-  const ok = job.status === 'success'
-  const took = job.completed_at ? elapsedBetween(job.started_at, job.completed_at) : null
-  const toReview = job.failed_tracks || 0
-
-  return (
-    <Card as="section" aria-label="Sync result" className="animate-scale-in p-5 sm:p-6">
-      <div className="flex items-start gap-4">
-        <span
-          className={cn(
-            'flex h-10 w-10 shrink-0 items-center justify-center rounded-full',
-            ok ? 'bg-success/15 text-success' : 'bg-danger/15 text-danger',
-          )}
-          aria-hidden="true"
-        >
-          {ok ? <Check className="h-5 w-5" /> : <X className="h-5 w-5" />}
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-base font-semibold tracking-tight text-fg">{ok ? 'Sync complete' : 'Sync failed'}</h2>
-          {ok ? (
-            <p className="mt-1 text-sm text-fg-muted">
-              <span className="tnum font-medium text-fg">{formatCount(job.added_tracks)}</span> matched
-              {' · '}
-              <span className="tnum font-medium text-fg">{formatCount(toReview)}</span> to review
-              {took && ` · took ${took}`}
-            </p>
-          ) : (
-            <p className="mt-1 break-words font-mono text-[13px] leading-relaxed text-fg-muted">
-              {job.error_message || 'The server did not record a reason.'}
-            </p>
-          )}
-        </div>
-      </div>
-      <div className="mt-5 flex flex-wrap justify-end gap-2">
-        <Button variant="ghost" onClick={onDismiss}>
-          {ok ? 'Done' : 'Dismiss'}
-        </Button>
-        {toReview > 0 && (
-          <Button variant="primary" href={hrefFor(`/review/${job.id}`)}>
-            Review {formatCount(toReview)} {toReview === 1 ? 'track' : 'tracks'}
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        )}
-      </div>
-    </Card>
-  )
-}
-
 const STARTED_KEY = 'musync_started_job'
 
 function readStartedJob() {
@@ -132,13 +82,13 @@ function writeStartedJob(jobId) {
 
 /** Start a sync: pick the direction, check both ends are connected, go. */
 export default function SyncPanel() {
-  const { connections, connectionsLoaded, jobs, activeJob, refreshJobs } = useAppData()
+  const { connections, accounts, connectionsLoaded, jobs, activeJob, refreshJobs } = useAppData()
   const { connect, pending } = useConnect()
   const toast = useToast()
   const now = useNow(5000)
 
   const [source, setSource] = useState('spotify')
-  const [starting, setStarting] = useState(false)
+  const [starting, setStarting] = useState(null) // null | 'sync' | 'preview'
   const [error, setError] = useState(null)
   // Kept for the tab's lifetime so the result is still here after a look at another screen.
   const [startedJobId, setStartedJobIdState] = useState(readStartedJob)
@@ -147,12 +97,12 @@ export default function SyncPanel() {
     setStartedJobIdState(jobId)
   }
   const [result, setResult] = useState(null)
-  const [ignoreStalled, setIgnoreStalled] = useState(false)
+  const { cancel, cancelling } = useCancel(activeJob)
 
   const target = otherService(source)
   const ready = connections[source] && connections[target]
   const stalled = useStalled(activeJob, now)
-  const busy = Boolean(activeJob) && !(stalled && ignoreStalled)
+  const busy = Boolean(activeJob)
 
   // When the sync started here finishes, load its final numbers (or its error).
   const startedJob = startedJobId ? jobs.find((job) => job.id === startedJobId) : null
@@ -175,24 +125,29 @@ export default function SyncPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [finished, startedJobId])
 
-  const start = async () => {
-    setStarting(true)
+  const start = async (from, { dryRun = false } = {}) => {
+    setStarting(dryRun ? 'preview' : 'sync')
     setError(null)
-    setResult(null)
+    setSource(from)
     try {
-      const request = source === 'spotify' ? endpoints.sync.spotifyToYt : endpoints.sync.ytToSpotify
-      const { data } = await request()
-      setIgnoreStalled(false)
+      const request = from === 'spotify' ? endpoints.sync.spotifyToYt : endpoints.sync.ytToSpotify
+      const { data } = await request({ dryRun })
+      setResult(null)
       await refreshJobs()
       setStartedJobId(data.job_id)
-      toast.success('Sync started', 'It keeps running if you leave this page.')
+      toast.success(dryRun ? 'Preview started' : 'Sync started', 'It keeps running if you leave this page.')
     } catch (requestError) {
       setError(errorMessage(requestError, 'Could not start the sync.'))
-      // The server records a sync before it queues it, so a failed start can still leave one behind.
+      // It may have been refused because of a sync this page does not know about yet.
       refreshJobs()
     } finally {
-      setStarting(false)
+      setStarting(null)
     }
+  }
+
+  const dismissResult = () => {
+    setResult(null)
+    setStartedJobId(null)
   }
 
   const sourceName = serviceName(source)
@@ -208,43 +163,40 @@ export default function SyncPanel() {
   return (
     <Page title="Sync" description="Copy every playlist from one library to the other." width="max-w-[760px]">
       <div className="space-y-6">
-        {result && !activeJob && (
-          <SyncResult
-            job={result}
-            onDismiss={() => {
-              setResult(null)
-              setStartedJobId(null)
-            }}
-          />
-        )}
+        {result &&
+          !busy &&
+          (result.dry_run && result.status === 'success' ? (
+            <PreviewResult
+              job={result}
+              onDismiss={dismissResult}
+              onStart={() => start(result.source_service)}
+              starting={starting === 'sync'}
+              startDisabled={!ready || Boolean(starting)}
+            />
+          ) : (
+            <SyncResult job={result} onDismiss={dismissResult} />
+          ))}
 
-        {/* The server records a sync before handing it to a worker. If that hand-off fails,
-            the sync shows up as queued, and the reason must not disappear with the form. */}
         {busy && startError}
 
-        {activeJob && <LiveSyncCard job={activeJob} />}
+        {busy && <LiveSyncCard job={activeJob} onCancel={cancel} cancelling={cancelling} />}
 
-        {activeJob && stalled && !ignoreStalled && (
+        {busy && stalled && (
           <Callout
             tone="warning"
             icon={TriangleAlert}
             title={stalled === 'queued' ? 'No worker has picked this sync up' : 'This sync has gone quiet'}
-            action={
-              <Button variant="secondary" size="sm" onClick={() => setIgnoreStalled(true)}>
-                Start another
-              </Button>
-            }
           >
             {stalled === 'queued'
-              ? 'Check that the background worker is running. Until it is, queued syncs will wait here.'
-              : 'It has not reported progress for a while. If the worker was restarted, it will not finish.'}
+              ? 'Check that the background worker is running. The sync starts as soon as it is.'
+              : 'It has not reported progress for a while. If the worker was restarted, cancel this sync and start it again; it continues where it stopped.'}
           </Callout>
         )}
 
         {busy ? (
           !stalled && (
             <p className="text-center text-[13px] text-fg-subtle">
-              You can start another sync when this one finishes. It keeps running if you leave this page.
+              It keeps running if you leave this page. Cancelling keeps what it already added.
             </p>
           )
         ) : (
@@ -254,6 +206,7 @@ export default function SyncPanel() {
                 <ServiceSlot
                   role="From"
                   service={source}
+                  account={accounts[source]}
                   connected={connections[source]}
                   loaded={connectionsLoaded}
                   onConnect={connect}
@@ -272,6 +225,7 @@ export default function SyncPanel() {
                 <ServiceSlot
                   role="To"
                   service={target}
+                  account={accounts[target]}
                   connected={connections[target]}
                   loaded={connectionsLoaded}
                   onConnect={connect}
@@ -286,23 +240,24 @@ export default function SyncPanel() {
               </h2>
               <ol className="space-y-2.5">
                 <Step number={1}>
-                  Reads every playlist in your <span className="text-fg">{sourceName}</span> library.
+                  Reads every playlist in your <span className="text-fg">{sourceName}</span> library and skips the tracks{' '}
+                  <span className="text-fg">{targetName}</span> already has.
                 </Step>
                 <Step number={2}>
-                  Searches <span className="text-fg">{targetName}</span> for each track and scores the results on title,
-                  artist, album and length. Close calls also get a cover-art comparison.
+                  Searches <span className="text-fg">{targetName}</span> for the rest and scores the results on title,
+                  artist and length. Close calls also get a cover-art comparison.
                 </Step>
                 <Step number={3}>
                   Adds matches that score <span className="tnum text-fg">{threshold}%</span> or higher to a playlist with
                   the same name, creating it if it does not exist.
                 </Step>
-                <Step number={4}>Sets everything else aside for you to review. It never guesses.</Step>
+                <Step number={4}>Sets everything else aside for you to review, and remembers your answers.</Step>
               </ol>
             </section>
 
             <Callout icon={Info} title="Good to know">
-              Sync only adds tracks; nothing is removed or reordered on either side. It does not yet compare against what
-              is already in the target playlist, so running the same sync twice can leave duplicates.
+              A sync only adds tracks; nothing is removed or reordered on either side. Running it again adds only what is
+              new. Preview shows what it would do without changing anything.
             </Callout>
 
             {startError}
@@ -315,10 +270,28 @@ export default function SyncPanel() {
                     ? `Ready to copy ${sourceName} playlists to ${targetName}.`
                     : 'Connect both services to start.'}
               </p>
-              <Button variant="primary" size="lg" onClick={start} disabled={!ready} loading={starting} className="ml-auto">
-                {!starting && <Play className="h-4 w-4" aria-hidden="true" />}
-                Start sync
-              </Button>
+              <div className="ml-auto flex gap-2">
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  onClick={() => start(source, { dryRun: true })}
+                  disabled={!ready || Boolean(starting)}
+                  loading={starting === 'preview'}
+                >
+                  {starting !== 'preview' && <Eye className="h-4 w-4" aria-hidden="true" />}
+                  Preview
+                </Button>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  onClick={() => start(source)}
+                  disabled={!ready || Boolean(starting)}
+                  loading={starting === 'sync'}
+                >
+                  {starting !== 'sync' && <Play className="h-4 w-4" aria-hidden="true" />}
+                  Start sync
+                </Button>
+              </div>
             </div>
           </>
         )}

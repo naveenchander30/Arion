@@ -66,9 +66,13 @@ describe('App, self-hosted', () => {
     expect(await sidebar.findByRole('link', { name: /^Review\s?, 5 tracks to review$/ })).toBeInTheDocument()
   })
 
-  it('confirms a service connection after the trip to the provider and back', async () => {
-    renderApp({ redirect: { signedIn: false, connected: 'ytmusic' } })
-    expect(await screen.findByText('YouTube Music connected')).toBeInTheDocument()
+  it.each([
+    ['spotify_success', 'Spotify connected'],
+    ['spotify_failed', 'Spotify was not connected'],
+    ['spotify_setup', 'Add your Spotify app first'],
+  ])('says how the trip to Spotify went (%s)', async (auth, message) => {
+    renderApp({ redirect: { signedIn: false, auth } })
+    expect(await screen.findByText(message)).toBeInTheDocument()
   })
 
   it('says when the server cannot be reached, and where it looked', async () => {

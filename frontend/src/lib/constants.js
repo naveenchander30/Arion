@@ -3,8 +3,8 @@ import { version } from '../../package.json'
 export const APP_VERSION = version
 export const REPO_URL = 'https://github.com/naveenchander30/MuSync'
 
-/** The matcher only writes a track automatically at or above this score (backend/sync/orchestrator.py). */
-export const AUTO_MATCH_THRESHOLD = 0.9
+/** The matcher only writes a track automatically at or above this score (ACCEPT_SCORE in backend/sync/matcher.py). */
+export const AUTO_MATCH_THRESHOLD = 0.86
 
 export const SERVICES = {
   spotify: { id: 'spotify', name: 'Spotify', short: 'Spotify' },

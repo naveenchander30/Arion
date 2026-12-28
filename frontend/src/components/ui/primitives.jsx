@@ -56,6 +56,7 @@ const JOB_STATUS = {
   failed: { label: 'Failed', tone: 'danger' },
   running: { label: 'Syncing', tone: 'accent', live: true },
   pending: { label: 'Queued', tone: 'warning', live: true },
+  cancelled: { label: 'Cancelled', tone: 'neutral' },
 }
 
 export function jobStatusMeta(status) {
@@ -207,12 +208,16 @@ export function Callout({ tone = 'neutral', icon: Icon, title, children, action,
 }
 
 const INPUT_CLASSES =
-  'h-9 w-full rounded-lg border border-line bg-surface px-3 text-sm text-fg placeholder:text-fg-subtle ' +
+  'w-full rounded-lg border border-line bg-surface px-3 text-sm text-fg placeholder:text-fg-subtle ' +
   'transition-colors hover:border-line-strong focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25 ' +
   'disabled:cursor-not-allowed disabled:opacity-60'
 
 export function Input({ className, mono = false, ...props }) {
-  return <input className={cn(INPUT_CLASSES, mono && 'font-mono text-[13px]', className)} {...props} />
+  return <input className={cn(INPUT_CLASSES, 'h-9', mono && 'font-mono text-[13px]', className)} {...props} />
+}
+
+export function Textarea({ className, mono = false, ...props }) {
+  return <textarea className={cn(INPUT_CLASSES, 'resize-y py-2', mono && 'font-mono text-[13px]', className)} {...props} />
 }
 
 /** Native select, styled to match Input. Native keeps the platform picker on phones. */

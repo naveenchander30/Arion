@@ -47,11 +47,17 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
     /** jobId → unresolved review entries. */
     review: {},
     schedules: [],
+    /** What is already in each target library, so that a second sync has nothing left to add. */
+    present: { spotify: new Set(), ytmusic: new Set() },
+    /** Tracks the visitor chose to leave out. */
+    ignored: new Set(),
     /** The simulated in-flight sync, if any. */
     run: null,
   }
+  const keyOf = (playlist, title) => `${playlist}|${title}`
+  const entryKey = (entry) => keyOf(entry.playlist_name, entry.track_name)
 
-  function seedJob({ id, source, target, type, startedAgo, tookMs, added, review, status = 'success', error = null, playlists = 12 }) {
+  function seedJob({ id, source, target, type, startedAgo, tookMs, added, there = 0, review, status = 'success', error = null, playlists = 12 }) {
     const started = t0 - startedAgo
     state.jobs.push({
       id,
@@ -64,6 +70,11 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
       total_tracks: added + review.length,
       added_tracks: added,
       failed_tracks: review.length,
+      already_there: there,
+      dry_run: false,
+      cancel_requested: false,
+      preview: null,
+      notes: [],
       started_at: apiDate(started),
       completed_at: apiDate(started + tookMs),
       error_message: error,
@@ -82,7 +93,8 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
     type: 'scheduled_sync',
     startedAgo: 6 * HOUR,
     tookMs: 312_000,
-    added: 412,
+    added: 12,
+    there: 455,
     review: [
       reviewEntry('demo-ft-1', 'Paper Planets (Live at Red Rocks)', 'Late Night Drive'),
       reviewEntry('demo-ft-2', 'Slow Weather - 2011 Remaster', 'Sunday Slow'),
@@ -111,7 +123,7 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
     added: 57,
     review: [],
     status: 'failed',
-    error: 'YouTube Music API error: Server returned HTTP 429: Too Many Requests.',
+    error: 'YouTube Music stopped accepting requests (HTTP 429). Start the sync again later; it continues where this one ended.',
   })
   seedJob({
     id: 'demo-job-first',
@@ -158,7 +170,7 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
     const total = run.script.length
     const done = Math.min(total, Math.floor((elapsed - QUEUE_MS) / STEP_MS))
     const processed = run.script.slice(0, done)
-    const reviewSteps = processed.filter((step) => step.review)
+    const count = (outcome) => processed.filter((step) => step.outcome === outcome).length
 
     // Like the real orchestrator, the track total grows as each playlist is opened.
     const reached = new Set(run.script.slice(0, Math.min(total, done + 1)).map((step) => step.playlist))
@@ -166,20 +178,38 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
     job.status = 'running'
     job.total_playlists = new Set(run.script.map((step) => step.playlist)).size
     job.total_tracks = run.script.filter((step) => reached.has(step.playlist)).length
-    job.added_tracks = done - reviewSteps.length
-    job.failed_tracks = reviewSteps.length
+    job.already_there = count('there')
+    job.added_tracks = count('add')
+    job.failed_tracks = count('review')
     job.progress_percentage = Math.round((done / total) * 100)
-    state.review[job.id] = reviewSteps.map((step, index) => reviewEntry(`${job.id}-ft-${index + 1}`, step.title, step.playlist))
 
-    if (done >= total) {
-      job.status = 'success'
-      job.progress_percentage = 100
-      job.completed_at = apiDate(run.startedAt + QUEUE_MS + total * STEP_MS)
-      job.current_playlist_name = null
-      job.current_track_name = null
-      job.current_track_artist = null
-      job.current_track_image_url = null
-      state.run = null
+    if (!job.dry_run) {
+      const present = state.present[job.target_service]
+      processed.filter((step) => step.outcome === 'add').forEach((step) => present.add(keyOf(step.playlist, step.title)))
+
+      // A new sync takes over the questions an earlier one left open.
+      const reviews = processed.filter((step) => step.outcome === 'review')
+      const open = new Set(reviews.map((step) => keyOf(step.playlist, step.title)))
+      for (const other of state.jobs) {
+        if (other === job || other.source_service !== job.source_service) continue
+        const kept = state.review[other.id].filter((entry) => !open.has(entryKey(entry)))
+        other.failed_tracks -= state.review[other.id].length - kept.length
+        state.review[other.id] = kept
+      }
+      // Some may have been answered while the sync was still running.
+      const answered = (step) => present.has(keyOf(step.playlist, step.title)) || state.ignored.has(keyOf(step.playlist, step.title))
+      job.added_tracks += reviews.filter((step) => present.has(keyOf(step.playlist, step.title))).length
+      state.review[job.id] = reviews
+        .map((step, index) => ({ step, entry: reviewEntry(`${job.id}-ft-${index + 1}`, step.title, step.playlist) }))
+        .filter(({ step }) => !answered(step))
+        .map(({ entry }) => entry)
+      job.failed_tracks = state.review[job.id].length
+    }
+
+    if (done >= total || job.cancel_requested) {
+      if (job.dry_run && done >= total) job.preview = buildPreview(run.script)
+      if (done >= total) job.progress_percentage = 100
+      finish(job, done >= total ? 'success' : 'cancelled')
       return
     }
 
@@ -188,6 +218,39 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
     job.current_track_name = current.title
     job.current_track_artist = current.artist
     job.current_track_image_url = current.art
+  }
+
+  function finish(job, status) {
+    job.status = status
+    job.completed_at = apiDate(Math.min(now(), state.run.startedAt + QUEUE_MS + state.run.script.length * STEP_MS))
+    job.current_playlist_name = null
+    job.current_track_name = null
+    job.current_track_artist = null
+    job.current_track_image_url = null
+    state.run = null
+  }
+
+  function buildPreview(script) {
+    return [...new Set(script.map((step) => step.playlist))].map((playlist) => {
+      const steps = script.filter((step) => step.playlist === playlist)
+      const count = (outcome) => steps.filter((step) => step.outcome === outcome).length
+      return {
+        playlist,
+        creates_playlist: count('there') === 0,
+        already_there: count('there'),
+        to_add: count('add'),
+        to_review: count('review'),
+        left_out: count('left_out'),
+        tracks: steps
+          .filter((step) => step.outcome === 'add' || step.outcome === 'review')
+          .map((step) => ({
+            title: step.title,
+            artists: step.artist,
+            action: step.outcome,
+            reason: step.outcome === 'review' ? reviewEntry('', step.title, playlist).reason : null,
+          })),
+      }
+    })
   }
 
   const listItem = (job) => ({
@@ -199,15 +262,18 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
     progress_percentage: job.progress_percentage,
     added_tracks: job.added_tracks,
     failed_tracks: job.failed_tracks,
+    already_there: job.already_there,
+    dry_run: job.dry_run,
     started_at: job.started_at,
     completed_at: job.completed_at,
   })
 
-  function startSync(source, target) {
+  function startSync(source, target, dryRun = false) {
     tick()
     if (!state.connected[source] || !state.connected[target]) {
-      return reject(400, 'Connect both services before starting a sync.')
+      return reject(409, 'Connect both services before starting a sync.')
     }
+    if (state.run) return reject(409, 'A sync is already running. Wait for it to finish or cancel it first.')
     const id = nextId('job')
     const startedAt = now()
     state.jobs.unshift({
@@ -221,6 +287,11 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
       total_tracks: 0,
       added_tracks: 0,
       failed_tracks: 0,
+      already_there: 0,
+      dry_run: dryRun,
+      cancel_requested: false,
+      preview: null,
+      notes: [],
       started_at: apiDate(startedAt),
       completed_at: null,
       error_message: null,
@@ -230,16 +301,30 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
       current_track_image_url: null,
     })
     state.review[id] = []
-    state.run = { jobId: id, startedAt, script: buildScript() }
-    return reply({ job_id: id, status: 'started', message: 'Sync started in background' })
+    const outcome = (step) => {
+      const key = keyOf(step.playlist, step.title)
+      if (state.ignored.has(key)) return 'left_out'
+      if (state.present[target].has(key)) return 'there'
+      return step.review ? 'review' : 'add'
+    }
+    state.run = { jobId: id, startedAt, script: buildScript().map((step) => ({ ...step, outcome: outcome(step) })) }
+    return reply({ job_id: id, status: 'started', dry_run: dryRun, message: dryRun ? 'Preview started' : 'Sync started in background' })
   }
 
   function findReviewEntry(failedTrackId) {
     for (const [jobId, entries] of Object.entries(state.review)) {
       const index = entries.findIndex((entry) => entry.id === failedTrackId)
-      if (index !== -1) return { jobId, entries, index }
+      if (index !== -1) return { jobId, entries, index, entry: entries[index] }
     }
     return null
+  }
+
+  /** Take a review entry off its sync's list. */
+  function close({ jobId, entries, index }) {
+    entries.splice(index, 1)
+    const job = state.jobs.find((item) => item.id === jobId)
+    job.failed_tracks = Math.max(0, job.failed_tracks - 1)
+    return job
   }
 
   const endpoints = {
@@ -248,15 +333,31 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
     auth: {
       register: ({ username }) => reply({ token: 'demo', user_id: 'demo_user', username }),
       login: ({ username }) => reply({ token: 'demo', user_id: 'demo_user', username }),
-      status: () => reply({ user_id: 'demo_user', ...state.connected }),
-      spotifyLogin: () => '#/settings',
-      ytmusicLogin: () => '#/settings',
+      status: () =>
+        reply({
+          user_id: 'demo_user',
+          ...state.connected,
+          accounts: {
+            spotify: state.connected.spotify ? 'Demo listener' : null,
+            ytmusic: state.connected.ytmusic ? 'Demo listener' : null,
+          },
+          ytmusic_allowed: true,
+        }),
       googleLogin: () => '#/',
       githubLogin: () => '#/',
     },
 
+    connections: {
+      disconnect: (service) => {
+        tick()
+        if (state.run) return reject(409, 'A sync is running. Cancel it before you disconnect.')
+        state.connected[service] = false
+        return reply({ connected: false })
+      },
+    },
+
     settings: {
-      getSpotify: () => reply(state.spotifyKeys),
+      getSpotify: () => reply({ ...state.spotifyKeys, redirect_uri: `${window.location.origin}/auth/spotify/callback` }),
       saveSpotify: ({ spotify_client_id: clientId, spotify_client_secret: clientSecret }) => {
         state.spotifyKeys =
           clientId && clientSecret
@@ -267,8 +368,8 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
     },
 
     sync: {
-      spotifyToYt: () => startSync('spotify', 'ytmusic'),
-      ytToSpotify: () => startSync('ytmusic', 'spotify'),
+      spotifyToYt: (options) => startSync('spotify', 'ytmusic', options?.dryRun),
+      ytToSpotify: (options) => startSync('ytmusic', 'spotify', options?.dryRun),
       getReview: (jobId) => {
         tick()
         if (!state.jobs.some((job) => job.id === jobId)) return reject(404, 'Job not found')
@@ -278,13 +379,17 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
         const found = findReviewEntry(failedTrackId)
         if (!found) return reject(404, 'Failed track record not found')
         if (!payload?.videoId && !payload?.uri) return reject(400, 'Must provide videoId or uri')
-        found.entries.splice(found.index, 1)
-        const job = state.jobs.find((item) => item.id === found.jobId)
-        if (job) {
-          job.failed_tracks = Math.max(0, job.failed_tracks - 1)
-          job.added_tracks += 1
-        }
+        const job = close(found)
+        job.added_tracks += 1
+        state.present[job.target_service].add(entryKey(found.entry))
         return reply({ message: 'Track resolved and added successfully', failed_track_id: failedTrackId, resolved: true }, 420)
+      },
+      dismissMismatch: (failedTrackId) => {
+        const found = findReviewEntry(failedTrackId)
+        if (!found) return reject(404, 'Failed track record not found')
+        close(found)
+        state.ignored.add(entryKey(found.entry))
+        return reply({ failed_track_id: failedTrackId, dismissed: true })
       },
     },
 
@@ -297,6 +402,15 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
       getByUser: () => {
         tick()
         return reply(state.jobs.map(listItem))
+      },
+      cancel: (jobId) => {
+        tick()
+        const job = state.jobs.find((item) => item.id === jobId)
+        if (!job) return reject(404, 'Job not found')
+        if (state.run?.jobId !== jobId) return reject(409, 'This sync has already ended.')
+        if (job.status === 'pending') finish(job, 'cancelled')
+        else job.cancel_requested = true
+        return reply({ id: job.id, status: job.status, cancel_requested: job.cancel_requested })
       },
     },
 
@@ -323,13 +437,14 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
         })
       },
       getByUser: () => reply(state.schedules),
-      update: (scheduleId, { enabled, interval_minutes: interval }) => {
+      update: (scheduleId, { name, enabled, interval_minutes: interval }) => {
         const schedule = state.schedules.find((item) => item.id === scheduleId)
         if (!schedule) return reject(404, 'Job not found')
+        if (name != null) schedule.name = name
         if (interval != null) schedule.interval_minutes = interval
         if (enabled != null) schedule.enabled = enabled
         schedule.next_run = schedule.enabled ? apiDate(now() + schedule.interval_minutes * 60_000) : null
-        return reply({ id: schedule.id, enabled: schedule.enabled, interval_minutes: schedule.interval_minutes })
+        return reply(schedule)
       },
       delete: (scheduleId) => {
         const index = state.schedules.findIndex((item) => item.id === scheduleId)

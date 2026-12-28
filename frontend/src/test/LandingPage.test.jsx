@@ -37,19 +37,19 @@ describe('Landing page', () => {
   it('explains the matching rules with the numbers the matcher really uses', () => {
     renderLanding()
 
-    expect(screen.getByRole('img', { name: 'Share of the score: Title 50%, Artist 30%, Album 10%, Length 10%.' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Below 90%, it waits for you' })).toBeInTheDocument()
-    expect(screen.getByText(/the score drops 40 points/)).toBeInTheDocument()
-    expect(screen.getByText(/Matching art adds 15 points. Clearly different art takes 20 away./)).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Share of the score: Title 50%, Artist 35%, Length 15%.' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Below 86%, it waits for you' })).toBeInTheDocument()
+    expect(screen.getByText(/the score cannot pass 60%/)).toBeInTheDocument()
+    expect(screen.getByText(/From 78% up to 86%, the two covers are compared/)).toBeInTheDocument()
   })
 
   it('answers the first questions, including what it will not do', () => {
     renderLanding()
     const faq = within(document.getElementById('faq'))
 
-    expect(faq.getAllByRole('group')).toHaveLength(6)
+    expect(faq.getAllByRole('group')).toHaveLength(8)
     expect(faq.getByText('Will it remove or reorder anything?')).toBeInTheDocument()
-    expect(faq.getByText(/Liked songs, saved albums and podcasts are left alone/)).toBeInTheDocument()
+    expect(faq.getByText(/Spotify’s Liked Songs, saved albums and podcasts are left alone/)).toBeInTheDocument()
   })
 
   it('points self-hosters at the setup guide and says it is unaffiliated', () => {

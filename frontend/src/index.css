@@ -9,8 +9,8 @@
  * Design tokens.
  * Values are space-separated RGB channels so Tailwind can apply opacity
  * (see tailwind.config.js). Light is the :root default; `.dark` on <html>
- * switches the palette. The class is set before first paint by the inline
- * script in index.html and kept in sync by src/lib/theme.jsx.
+ * switches the palette. The class is set before first paint by
+ * public/theme-init.js and kept in sync by src/lib/theme.jsx.
  */
 @layer base {
   :root {

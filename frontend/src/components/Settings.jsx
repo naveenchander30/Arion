@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Copy, ExternalLink, LogOut, Monitor, Moon, Sun, TriangleAlert } from 'lucide-react'
-import { API_BASE, endpoints, errorMessage, IS_DEMO, spotifyRedirectUri } from '../api'
+import { API_BASE, endpoints, errorMessage, IS_DEMO } from '../api'
 import { useAppData } from '../lib/appData'
 import { APP_VERSION, REPO_URL, SERVICE_IDS, serviceName } from '../lib/constants'
 import { useTheme } from '../lib/theme'
@@ -27,42 +27,82 @@ function Section({ title, description, children }) {
 }
 
 function Connections() {
-  const { connections, connectionsLoaded } = useAppData()
+  const { connections, accounts, connectionsLoaded, refreshConnections } = useAppData()
   const { connect, pending } = useConnect()
+  const toast = useToast()
+  const [leaving, setLeaving] = useState(null) // the service the confirmation is about
+  const [busy, setBusy] = useState(false)
+
+  const disconnect = async () => {
+    setBusy(true)
+    try {
+      await endpoints.connections.disconnect(leaving)
+      await refreshConnections()
+      toast.success(`${serviceName(leaving)} disconnected`)
+    } catch (error) {
+      toast.error(`Could not disconnect ${serviceName(leaving)}`, errorMessage(error))
+    } finally {
+      setBusy(false)
+      setLeaving(null)
+    }
+  }
 
   return (
-    <Card className="divide-y divide-line">
-      {SERVICE_IDS.map((service) => {
-        const connected = connections[service]
-        return (
-          <div key={service} className="flex items-center gap-3.5 px-4 py-3.5">
-            <ServiceIcon service={service} className="h-8 w-8" title="" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-fg">{serviceName(service)}</p>
-              {!connectionsLoaded ? (
-                <Skeleton className="mt-1.5 h-3 w-20" />
-              ) : (
-                <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-fg-muted">
-                  <Dot tone={connected ? 'success' : 'neutral'} />
-                  {connected ? 'Connected' : 'Not connected'}
-                </p>
+    <>
+      <Card className="divide-y divide-line">
+        {SERVICE_IDS.map((service) => {
+          const connected = connections[service]
+          return (
+            <div key={service} className="flex items-center gap-3.5 px-4 py-3.5">
+              <ServiceIcon service={service} className="h-8 w-8" title="" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium text-fg">{serviceName(service)}</p>
+                {!connectionsLoaded ? (
+                  <Skeleton className="mt-1.5 h-3 w-20" />
+                ) : (
+                  <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-fg-muted">
+                    <Dot tone={connected ? 'success' : 'neutral'} />
+                    <span className="truncate">
+                      {connected ? (accounts[service] ? `Connected as ${accounts[service]}` : 'Connected') : 'Not connected'}
+                    </span>
+                  </p>
+                )}
+              </div>
+              {connectionsLoaded && connected && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setLeaving(service)}
+                  aria-label={`Disconnect ${serviceName(service)}`}
+                >
+                  Disconnect
+                </Button>
+              )}
+              {connectionsLoaded && (
+                <Button
+                  variant={connected ? 'ghost' : 'secondary'}
+                  size="sm"
+                  onClick={() => connect(service)}
+                  loading={pending === service}
+                  aria-label={`${connected ? 'Reconnect' : 'Connect'} ${serviceName(service)}`}
+                >
+                  {connected ? 'Reconnect' : 'Connect'}
+                </Button>
               )}
             </div>
-            {connectionsLoaded && (
-              <Button
-                variant={connected ? 'ghost' : 'secondary'}
-                size="sm"
-                onClick={() => connect(service)}
-                loading={pending === service}
-                aria-label={`${connected ? 'Reconnect' : 'Connect'} ${serviceName(service)}`}
-              >
-                {connected ? 'Reconnect' : 'Connect'}
-              </Button>
-            )}
-          </div>
-        )
-      })}
-    </Card>
+          )
+        })}
+      </Card>
+      <ConfirmDialog
+        open={Boolean(leaving)}
+        onCancel={() => setLeaving(null)}
+        onConfirm={disconnect}
+        busy={busy}
+        title={leaving ? `Disconnect ${serviceName(leaving)}?` : 'Disconnect?'}
+        description="MuSync deletes the saved sign-in, and schedules that use it stop working. Your playlists and sync history stay."
+        confirmLabel="Disconnect"
+      />
+    </>
   )
 }
 
@@ -105,7 +145,7 @@ function SpotifyKeys() {
   const toast = useToast()
   const [status, setStatus] = useState('loading') // loading | ready | error
   const [loadError, setLoadError] = useState(null)
-  const [saved, setSaved] = useState({ clientId: '', hasSecret: false })
+  const [saved, setSaved] = useState({ clientId: '', hasSecret: false, redirectUri: '' })
   const [clientId, setClientId] = useState('')
   const [secret, setSecret] = useState('')
   const [errors, setErrors] = useState({})
@@ -116,7 +156,7 @@ function SpotifyKeys() {
   const load = useCallback(async () => {
     try {
       const { data } = await endpoints.settings.getSpotify()
-      const next = { clientId: data?.spotify_client_id || '', hasSecret: Boolean(data?.has_spotify_client_secret) }
+      const next = { clientId: data?.spotify_client_id || '', hasSecret: Boolean(data?.has_spotify_client_secret), redirectUri: data?.redirect_uri || '' }
       setSaved(next)
       setClientId(next.clientId)
       setSecret('')
@@ -206,7 +246,7 @@ function SpotifyKeys() {
         <div className="space-y-5">
           <CopyField
             label="Redirect URI"
-            value={spotifyRedirectUri()}
+            value={saved.redirectUri}
             hint="Add this exact address under Redirect URIs in your Spotify app."
           />
 
@@ -297,7 +337,7 @@ export default function Settings({ username, canLogOut = false, onLogout }) {
       <div className="divide-y divide-line">
         <Section
           title="Connections"
-          description="MuSync signs in through each service and keeps an encrypted token. It never sees your password."
+          description="Sign-ins are stored encrypted on this server. MuSync never sees your passwords."
         >
           <Connections />
         </Section>

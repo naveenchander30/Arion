@@ -186,6 +186,24 @@ describe('Schedules', () => {
     expect(screen.getByText('Next run in 6h')).toBeInTheDocument()
   })
 
+  it('renames a schedule', async () => {
+    serve({ schedules: [nightly] })
+    const { user } = renderWithProviders(<SchedulerManager />)
+    await user.click(await screen.findByRole('button', { name: 'Rename Nightly mirror' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Rename schedule' })
+    const input = within(dialog).getByLabelText('Name')
+    expect(input).toHaveValue('Nightly mirror')
+    await user.clear(input)
+    await user.click(within(dialog).getByRole('button', { name: 'Rename' }))
+    expect(within(dialog).getByText('Give the schedule a name.')).toBeInTheDocument()
+
+    await user.type(input, 'Every night')
+    await user.click(within(dialog).getByRole('button', { name: 'Rename' }))
+    expect(endpoints.scheduler.update).toHaveBeenCalledWith('s1', { name: 'Every night' })
+    expect(await screen.findByText('Renamed to “Every night”')).toBeInTheDocument()
+  })
+
   it('asks before deleting, and deletes only on confirmation', async () => {
     serve({ schedules: [nightly] })
     const { user } = renderWithProviders(<SchedulerManager />)

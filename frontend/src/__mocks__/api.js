@@ -21,9 +21,9 @@ export let IS_DEMO = false
 
 export const enterDemo = vi.fn()
 export const exitDemo = vi.fn()
-export const connectService = vi.fn()
+export const connectDemo = vi.fn()
+export const connectSpotify = vi.fn()
 export const loginWithProvider = vi.fn()
-export const spotifyRedirectUri = () => `${API_BASE}/auth/spotify/callback`
 
 export const endpoints = {
   health: vi.fn(),
@@ -31,14 +31,13 @@ export const endpoints = {
     register: vi.fn(),
     login: vi.fn(),
     status: vi.fn(),
-    spotifyLogin: vi.fn(),
-    ytmusicLogin: vi.fn(),
     googleLogin: vi.fn(),
     githubLogin: vi.fn(),
   },
+  connections: { spotifyTicket: vi.fn(), connectYtmusic: vi.fn(), disconnect: vi.fn() },
   settings: { getSpotify: vi.fn(), saveSpotify: vi.fn() },
-  sync: { spotifyToYt: vi.fn(), ytToSpotify: vi.fn(), getReview: vi.fn(), resolveMismatch: vi.fn() },
-  jobs: { getById: vi.fn(), getByUser: vi.fn() },
+  sync: { spotifyToYt: vi.fn(), ytToSpotify: vi.fn(), getReview: vi.fn(), resolveMismatch: vi.fn(), dismissMismatch: vi.fn() },
+  jobs: { getById: vi.fn(), getByUser: vi.fn(), cancel: vi.fn() },
   scheduler: { create: vi.fn(), getByUser: vi.fn(), update: vi.fn(), delete: vi.fn() },
 }
 
@@ -73,19 +72,23 @@ function eachStub(node, visit) {
 
 /**
  * Describe what the server holds; the read endpoints answer from it.
- *   serve({ connections, jobs, details, review, schedules, spotifyKeys })
+ *   serve({ connections, accounts, ytmusicAllowed, jobs, details, review, schedules, spotifyKeys })
  * `jobs` is what GET /api/jobs/user/:id lists. `details` maps a job id to the
  * fuller GET /api/jobs/:id body and falls back to the list entry.
  */
 export function serve({
   connections = { spotify: true, ytmusic: true },
+  accounts = { spotify: null, ytmusic: null },
+  ytmusicAllowed = true,
   jobs = [],
   details = {},
   review = {},
   schedules = [],
   spotifyKeys = { spotify_client_id: null, has_spotify_client_secret: false },
 } = {}) {
-  endpoints.auth.status.mockImplementation(() => ok({ user_id: 'default_user', ...connections }))
+  endpoints.auth.status.mockImplementation(() => 
+    ok({ user_id: 'default_user', ...connections, accounts, ytmusic_allowed: ytmusicAllowed }),
+  )
   endpoints.jobs.getByUser.mockImplementation(() => ok(jobs))
   endpoints.jobs.getById.mockImplementation((jobId) => {
     const job = details[jobId] || jobs.find((item) => item.id === jobId)
@@ -93,7 +96,9 @@ export function serve({
   })
   endpoints.sync.getReview.mockImplementation((jobId) => ok(review[jobId] || []))
   endpoints.scheduler.getByUser.mockImplementation(() => ok(schedules))
-  endpoints.settings.getSpotify.mockImplementation(() => ok(spotifyKeys))
+  endpoints.settings.getSpotify.mockImplementation(() =>
+    ok({ ...spotifyKeys, redirect_uri: `${API_BASE}/auth/spotify/callback` }),
+  )
 }
 
 /** Pretend this build was made with VITE_HOSTED_MODE / VITE_DEMO_MODE, or that the visitor opened the demo. */
@@ -106,11 +111,10 @@ export function setMode({ hosted = false, demoLocked = false, demoEntered = fals
 
 /** Back to a connected, empty, self-hosted server. Call in beforeEach. */
 export function resetApiMock() {
-  eachStub({ endpoints, api, enterDemo, exitDemo, connectService, loginWithProvider }, (stub) => stub.mockReset())
+  eachStub({ endpoints, api, enterDemo, exitDemo, connectDemo, connectSpotify, loginWithProvider }, (stub) => stub.mockReset())
   setMode()
   serve()
   endpoints.health.mockImplementation(() => ok({ status: 'ok' }))
-  connectService.mockResolvedValue(false)
   for (const write of [
     endpoints.auth.register,
     endpoints.auth.login,
@@ -118,6 +122,10 @@ export function resetApiMock() {
     endpoints.sync.spotifyToYt,
     endpoints.sync.ytToSpotify,
     endpoints.sync.resolveMismatch,
+    endpoints.sync.dismissMismatch,
+    endpoints.jobs.cancel,
+    endpoints.connections.connectYtmusic,
+    endpoints.connections.disconnect,
     endpoints.scheduler.create,
     endpoints.scheduler.update,
     endpoints.scheduler.delete,

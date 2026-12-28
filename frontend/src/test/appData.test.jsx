@@ -27,10 +27,15 @@ function Probe({ onValue }) {
 const text = (id) => screen.getByTestId(id).textContent
 
 describe('summarizeJobs and isActive', () => {
-  it('adds up matched and unmatched tracks across the list', () => {
+  it('adds up added and waiting tracks across the list', () => {
     const jobs = [makeJob({ added_tracks: 412, failed_tracks: 4 }), makeJob({ added_tracks: 86, failed_tracks: 1 }), makeJob({ status: 'failed' })]
-    expect(summarizeJobs(jobs)).toEqual({ syncs: 3, matched: 498, toReview: 5 })
-    expect(summarizeJobs([])).toEqual({ syncs: 0, matched: 0, toReview: 0 })
+    expect(summarizeJobs(jobs)).toEqual({ syncs: 3, added: 498, toReview: 5 })
+    expect(summarizeJobs([])).toEqual({ syncs: 0, added: 0, toReview: 0 })
+  })
+
+  it('leaves previews out: they changed nothing', () => {
+    const jobs = [makeJob({ added_tracks: 3 }), makeJob({ added_tracks: 90, failed_tracks: 7, dry_run: true })]
+    expect(summarizeJobs(jobs)).toEqual({ syncs: 1, added: 3, toReview: 0 })
   })
 
   it('counts queued and running jobs as active', () => {
