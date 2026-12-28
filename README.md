@@ -1,11 +1,13 @@
-# MuSync
+# Arion
 
-[![CI](https://github.com/naveenchander30/MuSync/actions/workflows/ci.yml/badge.svg)](https://github.com/naveenchander30/MuSync/actions/workflows/ci.yml)
+[![CI](https://github.com/naveenchander30/arion/actions/workflows/ci.yml/badge.svg)](https://github.com/naveenchander30/arion/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-MuSync copies playlists between Spotify and YouTube Music, in both directions, on a server you run. It adds the tracks it is sure of and asks you about the rest.
+Arion copies playlists between Spotify and YouTube Music, in both directions, on a server you run. It adds the tracks it is sure of and asks you about the rest.
 
-**[Try the demo](https://naveenchander30.github.io/MuSync/)**: every screen, on made-up data, in your browser. No account needed.
+The name comes from Herodotus: Arion was a musician whom a dolphin carried safely across the sea.
+
+**[Try the demo](https://naveenchander30.github.io/arion/)**: every screen, on made-up data, in your browser. No account needed.
 
 | Overview | A sync in flight |
 |---|---|
@@ -29,8 +31,8 @@ MuSync copies playlists between Spotify and YouTube Music, in both directions, o
 You need Docker and a free [Spotify developer app](https://developer.spotify.com/dashboard) with the redirect URI `http://127.0.0.1:5001/auth/spotify/callback`.
 
 ```bash
-git clone https://github.com/naveenchander30/MuSync.git
-cd MuSync
+git clone https://github.com/naveenchander30/arion.git
+cd arion
 cp .env.example .env   # then set SECRET_KEY and MASTER_PASSWORD, and your Spotify keys
 docker compose up --build
 ```
@@ -86,8 +88,8 @@ CI runs all of them, checks dependencies for known vulnerabilities, and starts t
 
 ## Limitations
 
-- **YouTube Music access is unofficial.** There is no public API, so MuSync uses [ytmusicapi](https://github.com/sigma67/ytmusicapi) with the session of your signed-in browser. It can break when YouTube changes something, and may not be covered by YouTube's terms.
-- **That session is powerful.** It gives full access to your Google account. MuSync encrypts it, but whoever runs the server can use it. Hosted mode therefore refuses it unless the operator turns it on.
+- **YouTube Music access is unofficial.** There is no public API, so Arion uses [ytmusicapi](https://github.com/sigma67/ytmusicapi) with the session of your signed-in browser. It can break when YouTube changes something, and may not be covered by YouTube's terms.
+- **That session is powerful.** It gives full access to your Google account. Arion encrypts it, but whoever runs the server can use it. Hosted mode therefore refuses it unless the operator turns it on.
 - **Spotify limits developer apps** to a few users that you invite, so a public server cannot serve everyone with one app. Users can enter their own keys.
 - **A self-hosted server has no sign-in.** Anyone who can reach the port can use it, so Docker Compose opens it to your own computer only.
 - **Order is not kept in step**, and removals are not copied.

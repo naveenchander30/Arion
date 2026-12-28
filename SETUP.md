@@ -1,4 +1,4 @@
-# Setting up MuSync
+# Setting up Arion
 
 - [On your own computer](#on-your-own-computer)
 - [Connect your accounts](#connect-your-accounts)
@@ -13,8 +13,8 @@
 2. Get the code and create the settings file:
 
    ```bash
-   git clone https://github.com/naveenchander30/MuSync.git
-   cd MuSync
+   git clone https://github.com/naveenchander30/arion.git
+   cd arion
    cp .env.example .env
    ```
 
@@ -27,16 +27,16 @@ This starts the web app, the background worker, PostgreSQL and Redis. Migrations
 
 **Spotify:** press Connect and approve.
 
-**YouTube Music** has no public API, so MuSync borrows the session of a signed-in browser:
+**YouTube Music** has no public API, so Arion borrows the session of a signed-in browser:
 
 1. Open https://music.youtube.com/library on a computer, signed in.
 2. Press F12, open the Network tab, type `browse` in its filter box and reload the page.
 3. Right-click a `browse` request and choose **Copy as cURL** (Chrome, Edge, Safari) or **Copy Request Headers** (Firefox).
-4. In MuSync, press Connect next to YouTube Music and paste.
+4. In Arion, press Connect next to YouTube Music and paste.
 
-> **These headers give full access to your Google account.** Only paste them into a MuSync server you run yourself, and never into a chat or an issue.
+> **These headers give full access to your Google account.** Only paste them into an Arion server you run yourself, and never into a chat or an issue.
 
-MuSync keeps only the headers it needs, encrypted. They work until you sign out of that browser session. To have a session you will not sign out of by accident, do this in a private window and close the window without signing out.
+Arion keeps only the headers it needs, encrypted. They work until you sign out of that browser session. To have a session you will not sign out of by accident, do this in a private window and close the window without signing out.
 
 Try **Preview** before your first sync. It changes nothing.
 
@@ -51,11 +51,11 @@ Try **Preview** before your first sync. It changes nothing.
 | `AUTH_BASE_URL` | when deployed | The address browsers use. The Spotify redirect URI is this plus `/auth/spotify/callback` |
 | `HOSTED_MODE` | no | `true` for several users with accounts. Leave it out for a server of your own |
 | `ALLOW_YTMUSIC_BROWSER_LOGIN` | no | Whether users may hand over a YouTube Music session. On by default, off in hosted mode |
-| `MUSYNC_PORT` | no | The port Docker Compose opens, 5001 by default |
+| `ARION_PORT` | no | The port Docker Compose opens, 5001 by default |
 
 ## Without Docker
 
-You need Python 3.12, Node 22, PostgreSQL and Redis. Uncomment `DATABASE_URL` and `REDIS_URL` in `.env`, create a database called `musync`, then:
+You need Python 3.12, Node 22, PostgreSQL and Redis. Uncomment `DATABASE_URL` and `REDIS_URL` in `.env`, create a database called `arion`, then:
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
@@ -109,7 +109,7 @@ If `VAULT_ADDR` and `VAULT_TOKEN` (or `VAULT_ROLE_ID` and `VAULT_SECRET_ID`) are
 
 | What you see | What to do |
 |---|---|
-| Spotify says `INVALID_CLIENT: Invalid redirect URI` | The URI in the dashboard must match the one on MuSync's Settings page exactly |
+| Spotify says `INVALID_CLIENT: Invalid redirect URI` | The URI in the dashboard must match the one on Arion's Settings page exactly |
 | Spotify answers 403 for some account | Add that account under User Management in the Spotify dashboard |
 | "No longer accepts the saved sign-in" | Connect that service again |
 | "Waiting for a worker" does not go away | Check the worker with `docker compose logs worker` |

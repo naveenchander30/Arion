@@ -1,8 +1,8 @@
-# Contributing to MuSync
+# Contributing to Arion
 
-Bugs and ideas go into [Issues](https://github.com/naveenchander30/MuSync/issues). For a bug, say what you did, what you expected and what happened, with the lines from `docker compose logs web worker` that belong to it. **Never post request headers, cookies or tokens.**
+Bugs and ideas go into [Issues](https://github.com/naveenchander30/arion/issues). For a bug, say what you did, what you expected and what happened, with the lines from `docker compose logs web worker` that belong to it. **Never post request headers, cookies or tokens.**
 
-If MuSync added a wrong track, or asked about an obvious one, include the title, artist and length on both sides. That becomes a case in the benchmark.
+If Arion added a wrong track, or asked about an obvious one, include the title, artist and length on both sides. That becomes a case in the benchmark.
 
 ## Changing something
 

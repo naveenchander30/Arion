@@ -21,8 +21,8 @@ playlist, track and number in them is made-up sample data.
 
 2. Open http://localhost:3000. The landing page is the first screenshot; choose
    **Open the demo** for the rest.
-3. Use a 1440×900 window and the dark theme (the theme switch is at the bottom
-   of the sidebar).
+3. Use a 1440×900 window and the dark theme (the theme switch is at the right
+   end of the top bar).
 4. For `sync-panel.png`, press **Start sync** and capture while it is running.
    The simulated sync lasts about 18 seconds.
 
