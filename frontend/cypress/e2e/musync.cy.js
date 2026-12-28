@@ -22,6 +22,8 @@ const job = (overrides = {}) => ({
   progress_percentage: 100,
   added_tracks: 0,
   failed_tracks: 0,
+  already_there: 0,
+  dry_run: false,
   started_at: ago(HOUR),
   completed_at: ago(HOUR - 5 * 60_000),
   ...overrides,
@@ -35,20 +37,20 @@ const REVIEW = [
     id: 101,
     track_name: 'Paper Planets (Live at Red Rocks)',
     artist_names: 'The Lanterns',
-    reason: 'No match found',
+    reason: '64 s longer',
     playlist_name: 'Late Night Drive',
     query_album_name: 'Live at Red Rocks',
     query_isrc: 'XXLT02400311',
     candidates: [
-      { title: 'Paper Planets (Live)', artists: ['The Lanterns'], album_name: 'Red Rocks Sessions', duration_ms: 254000, thumbnail_url: '', videoId: 'pPl4n3tsLv1', videoType: 'MUSIC_VIDEO_TYPE_ATV', match_score: 0.874 },
-      { title: 'Paper Planets', artists: ['The Lanterns'], album_name: 'Paper Planets', duration_ms: 221000, thumbnail_url: '', videoId: 'pPl4n3tsSt2', videoType: 'MUSIC_VIDEO_TYPE_ATV', match_score: 0.612 },
+      { title: 'Paper Planets (Live)', artists: ['The Lanterns'], album_name: 'Red Rocks Sessions', duration_ms: 318000, thumbnail_url: '', videoId: 'pPl4n3tsLv1', videoType: 'MUSIC_VIDEO_TYPE_ATV', match_score: 0.84, reasons: ['64 s longer'] },
+      { title: 'Paper Planets', artists: ['The Lanterns'], album_name: 'Paper Planets', duration_ms: 221000, thumbnail_url: '', videoId: 'pPl4n3tsSt2', videoType: 'MUSIC_VIDEO_TYPE_ATV', match_score: 0.6, reasons: ['Not the live version'] },
     ],
   },
   {
     id: 102,
     track_name: 'Hollow Coast',
     artist_names: 'Sable & The Tide',
-    reason: 'No match found',
+    reason: 'Nothing was found',
     playlist_name: 'Sunday Slow',
     query_album_name: 'Hollow Coast EP',
     query_isrc: null,
@@ -61,7 +63,11 @@ function stubServer({ connections = { spotify: true, ytmusic: true }, jobs = [],
   cy.intercept('GET', '**/api/auth/status*', { user_id: 'default_user', ...connections }).as('status')
   cy.intercept('GET', '**/api/jobs/user/*', jobs).as('jobs')
   cy.intercept('GET', '**/api/scheduler/jobs/*', schedules).as('schedules')
-  cy.intercept('GET', '**/api/settings/spotify', { spotify_client_id: null, has_spotify_client_secret: false }).as('spotifyKeys')
+  cy.intercept('GET', '**/api/settings/spotify', {
+    spotify_client_id: null,
+    has_spotify_client_secret: false,
+    redirect_uri: 'http://127.0.0.1:5001/auth/spotify/callback',
+  }).as('spotifyKeys')
 }
 
 const sidebar = () => cy.get('aside')
@@ -89,7 +95,7 @@ describe('First run', () => {
     // The confirmation is a toast that leaves after a few seconds. Hold the page's timers so a
     // slow machine cannot miss it; everything asserted here comes from the first load.
     cy.clock(null, ['setTimeout', 'clearTimeout'])
-    cy.visit('/dashboard?auth=spotify_success&user_id=default_user')
+    cy.visit('/?auth=spotify_success')
 
     cy.contains('[role="status"]', 'Spotify connected').should('be.visible')
     cy.location('pathname').should('eq', '/')
@@ -109,9 +115,7 @@ describe('Overview', () => {
     cy.wait('@jobs')
 
     cy.get('section[aria-label="Totals"]').within(() => {
-      cy.contains('469') // 412 + 57 matched
-      // 469 of 471 rounds to 100%, which would hide the two that are waiting.
-      cy.contains('99% matched without your help')
+      cy.contains('469') // 412 + 57 added
       cy.contains('a', 'Review them').should('have.attr', 'href', '#/review')
       cy.contains('1 completed · 1 failed')
     })
@@ -156,7 +160,7 @@ describe('Sync', () => {
     pageTitle('Sync')
     cy.contains('Ready to copy Spotify playlists to YouTube Music.')
     cy.contains('button', 'Start sync').click()
-    cy.wait('@start').its('request.body').should('deep.equal', { user_id: 'default_user' })
+    cy.wait('@start').its('request.body').should('deep.equal', { dry_run: false })
 
     cy.get('section[aria-label="Sync in progress"]').within(() => {
       cy.contains('Sodium')
@@ -170,7 +174,7 @@ describe('Sync', () => {
     })
     cy.get('section[aria-label="Sync result"]', { timeout: 10000 }).within(() => {
       cy.contains('Sync complete')
-      cy.contains('20 matched')
+      cy.contains('20 added')
       cy.contains('a', 'Review 2 tracks').should('have.attr', 'href', '#/review/job-new')
     })
   })
@@ -206,7 +210,8 @@ describe('Review', () => {
 
     cy.get('[role="group"][aria-label="Review queue, 2 tracks left"]').should('be.visible')
     cy.contains('h2', 'Paper Planets (Live at Red Rocks)')
-    cy.contains('The closest result scored 87%. MuSync only adds on its own at 90% or higher.')
+    cy.contains('MuSync only adds on its own at 86% or higher.')
+    cy.contains('li', 'Red Rocks Sessions').should('contain', '64 s longer')
 
     cy.contains('li', 'Red Rocks Sessions').contains('button', 'Use this').click()
     cy.wait('@resolve').then(({ request }) => {
@@ -216,7 +221,7 @@ describe('Review', () => {
 
     cy.get('[role="group"][aria-label="Review queue, 1 track left"]')
     cy.contains('h2', 'Hollow Coast')
-    cy.contains('YouTube Music returned nothing for this track.')
+    cy.contains('Nothing was found.')
   })
 
   it('moves through the queue with the keyboard and accepts a pasted link', () => {
@@ -272,7 +277,6 @@ describe('Schedules', () => {
       source_service: 'spotify',
       target_service: 'ytmusic',
       interval_minutes: 1440,
-      user_id: 'default_user',
     })
     cy.get('[role="dialog"]').should('not.exist')
     cy.contains('li', 'Nightly mirror').should('contain', 'Next run in')
@@ -292,7 +296,7 @@ describe('Settings', () => {
   it('saves a Spotify app and switches theme', () => {
     let keys = { spotify_client_id: null, has_spotify_client_secret: false }
     stubServer()
-    cy.intercept('GET', '**/api/settings/spotify', (req) => req.reply(keys)).as('spotifyKeys')
+    cy.intercept('GET', '**/api/settings/spotify', (req) => req.reply({ ...keys, redirect_uri: 'http://127.0.0.1:5001/auth/spotify/callback' })).as('spotifyKeys')
     cy.intercept('POST', '**/api/settings/spotify', (req) => {
       keys = { spotify_client_id: req.body.spotify_client_id, has_spotify_client_secret: true }
       req.reply({ message: 'Spotify credentials updated successfully' })
@@ -315,6 +319,39 @@ describe('Settings', () => {
     cy.get('html').should('not.have.class', 'dark')
     cy.reload()
     cy.get('html').should('not.have.class', 'dark')
+  })
+})
+
+describe('Connections', () => {
+  it('connects YouTube Music from pasted headers and disconnects Spotify', () => {
+    const connections = { spotify: true, ytmusic: false }
+    stubServer()
+    cy.intercept('GET', '**/api/auth/status*', (req) =>
+      req.reply({ user_id: 'default_user', ...connections, accounts: { spotify: 'neo', ytmusic: connections.ytmusic ? 'Neo' : null }, ytmusic_allowed: true }),
+    )
+    cy.intercept('POST', '**/api/connections/ytmusic', (req) => {
+      connections.ytmusic = true
+      req.reply({ connected: true, account_name: 'Neo' })
+    }).as('connect')
+    cy.intercept('DELETE', '**/api/connections/spotify', (req) => {
+      connections.spotify = false
+      req.reply({ connected: false })
+    }).as('disconnect')
+
+    cy.visit('/#/settings')
+    cy.get('button[aria-label="Connect YouTube Music"]').click()
+    cy.get('[role="dialog"]').within(() => {
+      cy.contains('full access to your Google account')
+      cy.get('textarea').type('cookie: __Secure-3PAPISID=x')
+      cy.contains('button', 'Connect').click()
+    })
+    cy.wait('@connect').its('request.body').should('deep.equal', { headers: 'cookie: __Secure-3PAPISID=x' })
+    cy.contains('Connected as Neo')
+
+    cy.get('button[aria-label="Disconnect Spotify"]').click()
+    cy.get('[role="dialog"]').contains('button', 'Disconnect').click()
+    cy.wait('@disconnect')
+    cy.get('button[aria-label="Connect Spotify"]').should('be.visible')
   })
 })
 
@@ -370,6 +407,20 @@ describe('Navigation and failure states', () => {
 })
 
 describe('Demo mode', () => {
+  it('previews a sync, and cancels one', () => {
+    cy.visit('/#/sync', { onBeforeLoad: (win) => win.sessionStorage.setItem('musync_demo', '1') })
+    cy.contains('button', 'Preview').click()
+    cy.get('section[aria-label="Preview result"]', { timeout: 60000 }).within(() => {
+      cy.contains('Nothing has been changed.')
+      cy.contains('summary', 'Gym').click()
+      cy.contains('li', 'Redline').should('contain', 'Add')
+      cy.contains('button', 'Run this sync').click()
+    })
+    cy.get('section[aria-label="Sync in progress"]').contains('dt', 'Added').next().should('not.have.text', '0')
+    cy.contains('button', 'Cancel').click()
+    cy.get('section[aria-label="Sync result"]').should('contain', 'Sync cancelled')
+  })
+
   it('runs a whole simulated sync and review in the browser, with no server', () => {
     const network = cy.spy().as('network')
     cy.intercept('**/api/**', (req) => {
