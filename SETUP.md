@@ -13,8 +13,8 @@
 2. Get the code and create the settings file:
 
    ```bash
-   git clone https://github.com/naveenchander30/arion.git
-   cd arion
+   git clone https://github.com/naveenchander30/Arion.git
+   cd Arion
    cp .env.example .env
    ```
 

@@ -1,7 +1,7 @@
 import { version } from '../../package.json'
 
 export const APP_VERSION = version
-export const REPO_URL = 'https://github.com/naveenchander30/arion'
+export const REPO_URL = 'https://github.com/naveenchander30/Arion'
 
 /** The matcher only writes a track automatically at or above this score (ACCEPT_SCORE in backend/sync/matcher.py). */
 export const AUTO_MATCH_THRESHOLD = 0.86
