@@ -1,83 +1,37 @@
 # Contributing to MuSync
 
-Thank you for your interest in contributing to MuSync! 🎉
+Bugs and ideas go into [Issues](https://github.com/naveenchander30/MuSync/issues). For a bug, say what you did, what you expected and what happened, with the lines from `docker compose logs web worker` that belong to it. **Never post request headers, cookies or tokens.**
 
-## How to Contribute
+If MuSync added a wrong track, or asked about an obvious one, include the title, artist and length on both sides. That becomes a case in the benchmark.
 
-### Reporting Bugs
+## Changing something
 
-1. Check if the bug has already been reported in [Issues](https://github.com/yourusername/MuSync/issues)
-2. If not, open a new issue with:
-   - Clear, descriptive title
-   - Steps to reproduce
-   - Expected vs actual behavior
-   - System information (OS, Python version, Docker version)
-   - Screenshots if applicable
+1. Set up the project as described in [SETUP.md](SETUP.md#without-docker).
+2. Branch from `main`.
+3. Add a test that fails without your change.
+4. Run what CI runs:
 
-### Suggesting Enhancements
-
-1. Check existing [Issues](https://github.com/yourusername/MuSync/issues) for similar suggestions
-2. Open a new issue with:
-   - Clear description of the enhancement
-   - Use cases and benefits
-   - Possible implementation approach (optional)
-
-### Pull Requests
-
-1. **Fork** the repository
-2. **Create a branch** from `main`:
    ```bash
-   git checkout -b feature/your-feature-name
+   python -m pytest backend/tests
+   python -m backend.benchmark
+   cd frontend && npx vitest run && npm run build
    ```
-3. **Make your changes**:
-   - Follow the existing code style
-   - Add comments for complex logic
-   - Update documentation if needed
-4. **Test your changes**:
-   - Ensure all existing functionality still works
-   - Test both Docker and local development setups
-5. **Commit** with clear messages:
-   ```bash
-   git commit -m "Add: Description of your changes"
-   ```
-6. **Push** to your fork:
-   ```bash
-   git push origin feature/your-feature-name
-   ```
-7. **Open a Pull Request** with:
-   - Clear description of changes
-   - Reference to related issues
-   - Screenshots/videos for UI changes
 
-## Development Setup
+   Some backend tests need real servers and are skipped without them. Set `TEST_POSTGRES_URL` (for example `postgresql+psycopg://postgres:postgres@localhost:5432/postgres`) and `TEST_REDIS_URL` to run them too.
 
-See the [Development section](README.md#development) in the README.
+5. Open a pull request that says what changes for the user. Add screenshots for changes to the interface.
 
-## Code Style
+## Where things are
 
-### Python
+| Path | What |
+|---|---|
+| `backend/sync/orchestrator.py` | One sync, from reading playlists to adding tracks |
+| `backend/sync/matcher.py` | Scoring. Raise `MATCHER_VERSION` when a change should make old decisions be looked at again |
+| `backend/sync/spotify_client.py`, `ytmusic_client.py` | The only code that talks to the services |
+| `backend/sync/jobs.py`, `backend/scheduler/` | Starting, cancelling and scheduling |
+| `backend/api/routes.py`, `backend/auth/` | The HTTP API and sign-in |
+| `backend/tests/fakes.py` | Stand-ins for both services |
+| `migrations/` | Schema changes. A test checks that they match the models |
+| `frontend/src/demo/` | The in-browser API behind demo mode. Keep it in step with `routes.py` |
 
-- Follow PEP 8 guidelines
-- Use meaningful variable names
-- Add docstrings for functions and classes
-- Keep functions focused and small
-
-### JavaScript/React
-
-- Use functional components with hooks
-- Follow Airbnb React style guide
-- Use meaningful component and variable names
-- Keep components focused and reusable
-
-## Testing
-
-While we don't currently have automated tests, please manually test:
-
-- Both export and import operations
-- Both Spotify and YouTube Music
-- Error scenarios (no auth, missing files, API errors)
-- UI responsiveness on different screen sizes
-
-## Questions?
-
-Feel free to open an issue with the `question` label!
+A change to the models needs a migration: `flask --app backend.app db migrate -m "what changes"`, then read what it wrote.
