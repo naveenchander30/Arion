@@ -79,7 +79,7 @@ class TestTokenEncryptor:
             'VAULT_ROLE_ID': '',
             'VAULT_SECRET_ID': '',
             'VAULT_MOUNT_POINT': 'secret',
-            'VAULT_SECRET_PATH': 'musync',
+            'VAULT_SECRET_PATH': 'arion',
             'VAULT_SECRET_KEY': 'MASTER_PASSWORD'
         }
         mock_getenv.side_effect = lambda k, default=None: mock_env.get(k, default)
@@ -101,7 +101,7 @@ class TestTokenEncryptor:
         encryptor = TokenEncryptor()
         assert encryptor.resolved_password == 'vault_resolved_password'
         mock_client.secrets.kv.v2.read_secret_version.assert_called_once_with(
-            path='musync',
+            path='arion',
             mount_point='secret'
         )
 
@@ -114,7 +114,7 @@ class TestTokenEncryptor:
             'VAULT_ROLE_ID': 'role-id-123',
             'VAULT_SECRET_ID': 'secret-id-456',
             'VAULT_MOUNT_POINT': 'secret',
-            'VAULT_SECRET_PATH': 'musync',
+            'VAULT_SECRET_PATH': 'arion',
             'VAULT_SECRET_KEY': 'MASTER_PASSWORD'
         }
         mock_getenv.side_effect = lambda k, default=None: mock_env.get(k, default)

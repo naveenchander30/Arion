@@ -1,34 +1,28 @@
-.PHONY: up down build logs test clean restart
-
-up:
-	docker-compose up -d
-
-down:
-	docker-compose down
-
-build:
-	docker-compose build --no-cache
-
-logs:
-	docker-compose logs -f musync
-
-test:
-	cd backend && pytest tests/ -v
-
-clean:
-	docker-compose down -v
-	rm -rf backend/__pycache__ backend/*/__pycache__ .pytest_cache
-
-restart:
-	docker-compose down
-	docker-compose up -d
+.PHONY: help up down logs test benchmark clean
 
 help:
-	@echo "MuSync 2.0 - Available commands:"
-	@echo "  make up       - Start all services"
-	@echo "  make down     - Stop all services"
-	@echo "  make build    - Rebuild Docker images"
-	@echo "  make logs     - View backend logs"
-	@echo "  make test     - Run backend tests"
-	@echo "  make clean    - Stop and remove all data"
-	@echo "  make restart  - Restart all services"
+	@echo "make up         build and start Arion on http://127.0.0.1:5001"
+	@echo "make down       stop it"
+	@echo "make logs       follow the web and worker logs"
+	@echo "make test       run the backend and frontend tests"
+	@echo "make benchmark  measure the track matcher on the labelled cases"
+	@echo "make clean      stop it and DELETE its database"
+
+up:
+	docker compose up --build --detach --wait
+
+down:
+	docker compose down
+
+logs:
+	docker compose logs --follow web worker
+
+test:
+	python -m pytest backend/tests
+	cd frontend && npx vitest run
+
+benchmark:
+	python -m backend.benchmark
+
+clean:
+	docker compose down --volumes

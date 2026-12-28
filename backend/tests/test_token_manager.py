@@ -1,4 +1,5 @@
 import pytest
+from backend.sync.errors import ProviderAuthError, ProviderError
 from backend.database import db
 from backend.database.models import User, Credential
 from backend.auth.token_manager import TokenManager
@@ -101,7 +102,7 @@ class TestTokenManager:
                 access_token_expiry=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=1)
             )
             
-            assert TokenManager.is_token_valid('test_user', 'spotify') == True
+            assert TokenManager.is_token_valid('test_user', 'spotify') is True
     
     def test_is_token_valid_with_past_expiry(self, app):
         with app.app_context():
@@ -149,29 +150,22 @@ class TestTokenManager:
             assert TokenManager.get_refresh_token('spotify_refresh_user', 'spotify') == "new_refresh_tok_111"
             assert TokenManager.get_access_token('spotify_refresh_user', 'spotify') == "new_access_token_111"
 
-    @patch('backend.auth.token_manager.Credentials')
-    @patch('backend.auth.token_manager.Request')
-    def test_refresh_youtube_token_success(self, mock_request, mock_credentials_class, app):
-        with app.app_context():
-            user = User(id='yt_refresh_user', username='ytuser')
-            db.session.add(user)
-            db.session.commit()
-            
-            TokenManager.save_credential(
-                user_id='yt_refresh_user',
-                service='ytmusic',
-                refresh_token='yt_refresh_tok_222'
-            )
-            
-            mock_creds = mock_credentials_class.return_value
-            mock_creds.token = "new_yt_access_token_222"
-            mock_creds.expiry = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=1)
-            
-            access_token = TokenManager.refresh_youtube_token('yt_refresh_user')
-            assert access_token == "new_yt_access_token_222"
-            
-            assert TokenManager.get_refresh_token('yt_refresh_user', 'ytmusic') == "yt_refresh_tok_222"
-            assert TokenManager.get_access_token('yt_refresh_user', 'ytmusic') == "new_yt_access_token_222"
+    @pytest.mark.parametrize('status, error', [(400, ProviderAuthError), (503, ProviderError)])
+    @patch('backend.auth.token_manager.requests.post')
+    def test_refresh_tells_a_revoked_sign_in_from_an_outage(self, mock_post, status, error, app, user):
+        TokenManager.save_credential('default_user', 'spotify', refresh_token='token')
+        mock_post.return_value.ok = False
+        mock_post.return_value.status_code = status
+        with pytest.raises(error) as caught:
+            TokenManager.refresh_spotify_token('default_user')
+        assert type(caught.value) is error
+
+    def test_connecting_again_clears_the_reconnect_mark(self, app, user):
+        credential = TokenManager.save_credential('default_user', 'spotify', refresh_token='token')
+        credential.needs_reconnect = True
+        assert TokenManager.is_connected('default_user', 'spotify') is False
+        TokenManager.save_credential('default_user', 'spotify', refresh_token='new')
+        assert TokenManager.is_connected('default_user', 'spotify') is True
 
     def test_get_spotify_credentials_default(self, app):
         with app.app_context():

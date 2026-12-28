@@ -1,192 +1,398 @@
-import { useState, useEffect } from 'react'
-import { endpoints } from '../api'
+import { useCallback, useState } from 'react'
+import { CalendarClock, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react'
+import { endpoints, errorMessage } from '../api'
+import { useAppData } from '../lib/appData'
+import { cn } from '../lib/cn'
+import { otherService, SCHEDULE_PRESETS, serviceName } from '../lib/constants'
+import { humanizeInterval, timeAgo, timeUntil } from '../lib/format'
+import { useNow } from '../lib/useNow'
+import { usePolling } from '../lib/usePolling'
+import { Direction } from './brand'
+import { Page } from './layout'
+import Button from './ui/Button'
+import Dialog, { ConfirmDialog } from './ui/Dialog'
+import { Callout, EmptyState, Field, Input, Rows, Segmented, Select, Skeleton, Switch } from './ui/primitives'
+import { useToast } from './ui/Toast'
 
-export default function SchedulerManager() {
-  const [jobs, setJobs] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [showForm, setShowForm] = useState(false)
-  const [newJob, setNewJob] = useState({
-    name: '',
-    source_service: 'spotify',
-    target_service: 'ytmusic',
-    interval_minutes: 60,
-  })
+const DEFAULT_INTERVAL = 1440
 
-  useEffect(() => {
-    loadJobs()
-  }, [])
+const DIRECTION_OPTIONS = [
+  { value: 'spotify', label: 'Spotify → YouTube Music' },
+  { value: 'ytmusic', label: 'YouTube Music → Spotify' },
+]
 
-  const loadJobs = async () => {
+const FREQUENCY_OPTIONS = SCHEDULE_PRESETS.map((preset) => ({ value: preset.minutes, label: preset.short }))
+
+function NewScheduleDialog({ open, onClose, onCreated, connections }) {
+  const [name, setName] = useState('')
+  const [source, setSource] = useState('spotify')
+  const [interval, setIntervalMinutes] = useState(DEFAULT_INTERVAL)
+  const [nameError, setNameError] = useState(null)
+  const [submitError, setSubmitError] = useState(null)
+  const [saving, setSaving] = useState(false)
+
+  const target = otherService(source)
+  // `connections` is null until the status has loaded; say nothing until then.
+  const missing = connections ? [source, target].filter((service) => !connections[service]) : []
+
+  const submit = async (event) => {
+    event.preventDefault()
+    const trimmed = name.trim()
+    if (!trimmed) {
+      setNameError('Give the schedule a name.')
+      return
+    }
+    setSaving(true)
+    setSubmitError(null)
     try {
-      const response = await endpoints.scheduler.getByUser()
-      setJobs(response.data)
+      await endpoints.scheduler.create({
+        name: trimmed,
+        source_service: source,
+        target_service: target,
+        interval_minutes: interval,
+      })
+      onCreated(trimmed)
     } catch (error) {
-      console.error('Failed to load jobs:', error)
+      setSubmitError(errorMessage(error, 'Could not create the schedule.'))
     } finally {
-      setLoading(false)
+      setSaving(false)
     }
-  }
-
-  const handleCreate = async () => {
-    try {
-      await endpoints.scheduler.create(newJob)
-      setShowForm(false)
-      setNewJob({ name: '', source_service: 'spotify', target_service: 'ytmusic', interval_minutes: 60 })
-      loadJobs()
-    } catch (error) {
-      alert(`Failed: ${error.response?.data?.error || error.message}`)
-    }
-  }
-
-  const handleToggle = async (job) => {
-    try {
-      await endpoints.scheduler.update(job.id, { enabled: !job.enabled })
-      loadJobs()
-    } catch (error) {
-      alert('Failed to update job')
-    }
-  }
-
-  const handleDelete = async (jobId) => {
-    if (!confirm('Delete this scheduled job?')) return
-    try {
-      await endpoints.scheduler.delete(jobId)
-      loadJobs()
-    } catch (error) {
-      alert('Failed to delete job')
-    }
-  }
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-black flex items-center justify-center">
-        <div className="text-sm text-on-surface-variant">Loading...</div>
-      </div>
-    )
   }
 
   return (
-    <div className="min-h-screen bg-black">
-      <div className="px-unit-8 py-unit-6 border-b border-outline-variant">
-        <div className="flex items-center justify-between">
-          <h1 className="text-headline-md">Scheduled Syncs</h1>
-          <button
-            onClick={() => setShowForm(!showForm)}
-            className="px-unit-4 py-unit-2 bg-white text-on-primary text-sm font-medium hover:bg-white/90 transition-colors"
-          >
-            Create Schedule
-          </button>
-        </div>
-      </div>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="New schedule"
+      description="Arion runs this sync in the background at the pace you choose."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button variant="primary" type="submit" form="new-schedule" loading={saving}>
+            Create schedule
+          </Button>
+        </>
+      }
+    >
+      <form id="new-schedule" onSubmit={submit} noValidate className="space-y-5">
+        <Field label="Name" error={nameError}>
+          {(fieldProps) => (
+            <Input
+              {...fieldProps}
+              data-autofocus
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value)
+                if (nameError) setNameError(null)
+              }}
+              placeholder="Nightly mirror"
+              maxLength={80}
+              autoComplete="off"
+            />
+          )}
+        </Field>
 
-      <div className="p-unit-8 max-w-3xl">
-        {showForm && (
-          <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
-            <div className="w-full max-w-md border border-outline-variant bg-black p-unit-6">
-              <h2 className="text-sm font-medium mb-unit-6">Create Schedule</h2>
-              <div className="space-y-unit-4">
-                <div>
-                  <div className="text-label-sm text-on-surface-variant uppercase mb-unit-1">Name</div>
-                  <input
-                    type="text"
-                    value={newJob.name}
-                    onChange={e => setNewJob({...newJob, name: e.target.value})}
-                    className="w-full bg-transparent text-white py-unit-2 border-b border-outline-variant focus:border-white outline-none text-sm"
-                    placeholder="e.g. Daily Sync"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-unit-4">
-                  <div>
-                    <div className="text-label-sm text-on-surface-variant uppercase mb-unit-1">Source</div>
-                    <select
-                      value={newJob.source_service}
-                      onChange={e => setNewJob({...newJob, source_service: e.target.value})}
-                      className="w-full bg-transparent text-white py-unit-2 border-b border-outline-variant focus:border-white outline-none text-sm"
-                    >
-                      <option value="spotify">Spotify</option>
-                      <option value="ytmusic">YouTube Music</option>
-                    </select>
-                  </div>
-                  <div>
-                    <div className="text-label-sm text-on-surface-variant uppercase mb-unit-1">Target</div>
-                    <select
-                      value={newJob.target_service}
-                      onChange={e => setNewJob({...newJob, target_service: e.target.value})}
-                      className="w-full bg-transparent text-white py-unit-2 border-b border-outline-variant focus:border-white outline-none text-sm"
-                    >
-                      <option value="ytmusic">YouTube Music</option>
-                      <option value="spotify">Spotify</option>
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <div className="text-label-sm text-on-surface-variant uppercase mb-unit-1">Interval (minutes)</div>
-                  <input
-                    type="number"
-                    value={newJob.interval_minutes}
-                    onChange={e => setNewJob({...newJob, interval_minutes: parseInt(e.target.value)})}
-                    className="w-full bg-transparent text-white py-unit-2 border-b border-outline-variant focus:border-white outline-none text-sm"
-                    min="1"
-                  />
-                </div>
-                <div className="flex gap-unit-2 pt-unit-4">
-                  <button onClick={handleCreate} className="flex-1 py-unit-2 bg-white text-on-primary text-sm font-medium hover:bg-white/90 transition-colors">
-                    Save
-                  </button>
-                  <button onClick={() => setShowForm(false)} className="flex-1 py-unit-2 border border-outline-variant text-sm text-on-surface-variant hover:text-white transition-colors">
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
+        <div>
+          <p className="mb-1.5 text-sm font-bold text-fg">Direction</p>
+          <Segmented label="Direction" value={source} onChange={setSource} options={DIRECTION_OPTIONS} className="w-full [&>button]:flex-1 [&>button]:justify-center" />
+        </div>
+
+        <div>
+          <p className="mb-1.5 text-sm font-bold text-fg">How often</p>
+          <Segmented
+            label="How often"
+            value={interval}
+            onChange={setIntervalMinutes}
+            options={FREQUENCY_OPTIONS}
+            className="w-full [&>button]:flex-1 [&>button]:justify-center"
+          />
+          <p className="mt-2 text-sm text-fg-subtle">{humanizeInterval(interval)}, starting from when you create it.</p>
+        </div>
+
+        {missing.length > 0 && (
+          <Callout tone="warning" icon={TriangleAlert}>
+            {missing.map((service) => serviceName(service)).join(' and ')} {missing.length === 1 ? 'is' : 'are'} not connected.
+            This schedule will fail until you connect {missing.length === 1 ? 'it' : 'them'}.
+          </Callout>
         )}
 
-        <div className="space-y-unit-3">
-          {jobs.length === 0 ? (
-            <div className="border border-outline-variant p-unit-8 text-center">
-              <div className="text-sm text-on-surface-variant">No scheduled jobs</div>
-              <div className="text-xs text-outline mt-unit-1">Create one to automate your syncs</div>
-            </div>
-          ) : (
-            jobs.map(job => (
-              <div key={job.id} className={`border border-outline-variant p-unit-4 ${job.enabled ? 'border-l-2 border-l-white' : ''}`}>
-                <div className="flex items-center justify-between">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-unit-2 mb-unit-1">
-                      <div className={`w-1.5 h-1.5 ${job.enabled ? 'bg-success' : 'bg-outline'}`} />
-                      <span className="text-sm font-medium">{job.name}</span>
-                    </div>
-                    <div className="text-xs text-on-surface-variant font-mono">
-                      {job.source_service === 'spotify' ? 'spotify' : 'ytmusic'} → {job.target_service === 'spotify' ? 'spotify' : 'ytmusic'} · every {job.interval_minutes}m
-                    </div>
-                    {job.next_run && (
-                      <div className="text-xs text-outline mt-unit-1">
-                        Next run: {new Date(job.next_run).toLocaleString()}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-unit-3">
-                    <button
-                      onClick={() => handleToggle(job)}
-                      className={`w-8 h-4 border transition-colors relative ${
-                        job.enabled ? 'bg-white border-white' : 'border-outline-variant'
-                      }`}
-                    >
-                      <div className={`absolute top-[1px] w-[14px] h-[14px] bg-black transition-all ${
-                        job.enabled ? 'left-[17px]' : 'left-[1px]'
-                      }`} />
-                    </button>
-                    <button onClick={() => handleDelete(job.id)} className="text-xs text-on-surface-variant hover:text-error transition-colors">
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))
+        {submitError && (
+          <Callout tone="danger" icon={TriangleAlert}>
+            {submitError}
+          </Callout>
+        )}
+      </form>
+    </Dialog>
+  )
+}
+
+function RenameDialog({ schedule, onClose, onRename }) {
+  const [name, setName] = useState(schedule.name)
+  const [error, setError] = useState(null)
+
+  const submit = (event) => {
+    event.preventDefault()
+    const trimmed = name.trim()
+    if (!trimmed) setError('Give the schedule a name.')
+    else if (trimmed === schedule.name) onClose()
+    else onRename(trimmed)
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Rename schedule"
+      size="sm"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" type="submit" form="rename-schedule">
+            Rename
+          </Button>
+        </>
+      }
+    >
+      <form id="rename-schedule" onSubmit={submit} noValidate>
+        <Field label="Name" error={error}>
+          {(fieldProps) => (
+            <Input
+              {...fieldProps}
+              data-autofocus
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value)
+                setError(null)
+              }}
+              maxLength={80}
+              autoComplete="off"
+            />
           )}
-        </div>
+        </Field>
+      </form>
+    </Dialog>
+  )
+}
+
+function ScheduleRow({ schedule, now, busy, onToggle, onInterval, onRename, onDelete }) {
+  const known = SCHEDULE_PRESETS.some((preset) => preset.minutes === schedule.interval_minutes)
+
+  return (
+    <li className="flex flex-wrap items-center gap-x-5 gap-y-4 py-6">
+      <Switch checked={schedule.enabled} onChange={onToggle} disabled={busy} label={`${schedule.name} schedule`} />
+
+      <div className="min-w-0 flex-1 basis-56">
+        <p className={cn('truncate text-xl font-bold tracking-[-0.015em]', schedule.enabled ? 'text-fg' : 'text-fg-muted')}>{schedule.name}</p>
+        <Direction source={schedule.source_service} target={schedule.target_service} className="mt-1.5 max-w-full text-[15px] text-fg-muted" />
       </div>
-    </div>
+
+      <div className="min-w-[140px] text-[15px] sm:text-right">
+        <p className="font-semibold text-fg">{schedule.enabled ? `Next run ${timeUntil(schedule.next_run, now)}` : 'Paused'}</p>
+        <p className="mt-0.5 text-fg-subtle">{schedule.last_run ? `Last ran ${timeAgo(schedule.last_run, now)}` : 'Has not run yet'}</p>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Select
+          size="sm"
+          value={schedule.interval_minutes}
+          onChange={(event) => onInterval(Number(event.target.value))}
+          disabled={busy}
+          aria-label={`How often ${schedule.name} runs`}
+          className="w-[160px]"
+        >
+          {!known && <option value={schedule.interval_minutes}>{humanizeInterval(schedule.interval_minutes)}</option>}
+          {SCHEDULE_PRESETS.map((preset) => (
+            <option key={preset.minutes} value={preset.minutes}>
+              {humanizeInterval(preset.minutes)}
+            </option>
+          ))}
+        </Select>
+        <Button variant="ghost" size="icon" onClick={onRename} disabled={busy} aria-label={`Rename ${schedule.name}`} title="Rename">
+          <Pencil className="h-4 w-4" aria-hidden="true" />
+        </Button>
+        <Button variant="ghost" size="icon" onClick={onDelete} disabled={busy} aria-label={`Delete ${schedule.name}`} title="Delete">
+          <Trash2 className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      </div>
+    </li>
+  )
+}
+
+/** Recurring syncs: create, pause, change the pace, delete. */
+export default function SchedulerManager() {
+  const { connections, connectionsLoaded } = useAppData()
+  const toast = useToast()
+  const now = useNow(30_000)
+
+  const [schedules, setSchedules] = useState([])
+  const [loaded, setLoaded] = useState(false)
+  const [loadError, setLoadError] = useState(null)
+  const [creating, setCreating] = useState(false)
+  const [formKey, setFormKey] = useState(0)
+  const [busyId, setBusyId] = useState(null)
+  const [renaming, setRenaming] = useState(null)
+  const [deleting, setDeleting] = useState(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    try {
+      const { data } = await endpoints.scheduler.getByUser()
+      setSchedules(Array.isArray(data) ? data : [])
+      setLoadError(null)
+    } catch (error) {
+      setLoadError(errorMessage(error, 'Could not load your schedules.'))
+    } finally {
+      setLoaded(true)
+    }
+  }, [])
+
+  usePolling(load, 60_000)
+
+  const openCreate = () => {
+    setFormKey((key) => key + 1) // a fresh, empty form every time
+    setCreating(true)
+  }
+
+  const update = async (schedule, change, successMessage) => {
+    setBusyId(schedule.id)
+    const previous = schedules
+    setSchedules((current) => current.map((item) => (item.id === schedule.id ? { ...item, ...change } : item)))
+    try {
+      await endpoints.scheduler.update(schedule.id, change)
+      await load()
+      toast.success(successMessage)
+    } catch (error) {
+      setSchedules(previous)
+      toast.error('Could not update the schedule', errorMessage(error))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const confirmDelete = async () => {
+    if (!deleting) return
+    setDeleteBusy(true)
+    try {
+      await endpoints.scheduler.delete(deleting.id)
+      setSchedules((current) => current.filter((item) => item.id !== deleting.id))
+      toast.success(`Deleted “${deleting.name}”`)
+      setDeleting(null)
+    } catch (error) {
+      toast.error('Could not delete the schedule', errorMessage(error))
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
+
+  return (
+    <Page
+      title="Schedules"
+      description="Run a sync on a timer, so new tracks carry over without you."
+      width="max-w-[1080px]"
+      actions={
+        schedules.length > 0 && (
+          <Button variant="primary" onClick={openCreate}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            New schedule
+          </Button>
+        )
+      }
+    >
+      {loadError && (
+        <Callout
+          tone="danger"
+          icon={TriangleAlert}
+          title="Could not load your schedules"
+          className="mb-5"
+          action={
+            <Button variant="secondary" size="sm" onClick={load}>
+              Try again
+            </Button>
+          }
+        >
+          {loadError}
+        </Callout>
+      )}
+
+      {!loaded ? (
+        <Rows as="div" aria-busy="true">
+          {[0, 1].map((key) => (
+            <div key={key} className="flex items-center gap-4 py-7">
+              <Skeleton className="h-6 w-11" />
+              <Skeleton className="h-4 w-48" />
+              <Skeleton className="ml-auto h-4 w-28" />
+            </div>
+          ))}
+        </Rows>
+      ) : schedules.length === 0 ? (
+        !loadError && (
+          <EmptyState
+            icon={CalendarClock}
+            title="No schedules yet"
+            description="Choose a direction and how often. Arion takes it from there."
+            action={
+              <Button variant="primary" onClick={openCreate}>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                New schedule
+              </Button>
+            }
+          />
+        )
+      ) : (
+        <Rows>
+            {schedules.map((schedule) => (
+              <ScheduleRow
+                key={schedule.id}
+                schedule={schedule}
+                now={now}
+                busy={busyId === schedule.id}
+                onToggle={(enabled) => update(schedule, { enabled }, enabled ? `Resumed “${schedule.name}”` : `Paused “${schedule.name}”`)}
+                onInterval={(minutes) =>
+                  update(schedule, { interval_minutes: minutes }, `“${schedule.name}” now runs ${humanizeInterval(minutes).toLowerCase()}`)
+                }
+                onRename={() => setRenaming(schedule)}
+                onDelete={() => setDeleting(schedule)}
+              />
+            ))}
+        </Rows>
+      )}
+
+      <NewScheduleDialog
+        key={formKey}
+        open={creating}
+        onClose={() => setCreating(false)}
+        connections={connectionsLoaded ? connections : null}
+        onCreated={async (name) => {
+          setCreating(false)
+          await load()
+          toast.success(`Created “${name}”`)
+        }}
+      />
+
+      {renaming && (
+        <RenameDialog
+          schedule={renaming}
+          onClose={() => setRenaming(null)}
+          onRename={(name) => {
+            setRenaming(null)
+            update(renaming, { name }, `Renamed to “${name}”`)
+          }}
+        />
+      )}
+
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        onCancel={() => setDeleting(null)}
+        onConfirm={confirmDelete}
+        busy={deleteBusy}
+        title={deleting ? `Delete “${deleting.name}”?` : 'Delete schedule?'}
+        description="It stops running. Syncs it already ran stay in your history."
+        confirmLabel="Delete schedule"
+      />
+    </Page>
   )
 }

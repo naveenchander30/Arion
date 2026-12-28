@@ -1,36 +1,86 @@
+# The whole app on your own computer: docker compose up --build
+x-arion: &arion
+  build: .
+  image: arion
+  restart: unless-stopped
+  environment: &environment
+    DATABASE_URL: postgresql+psycopg://postgres:postgres@postgres:5432/arion
+    REDIS_URL: redis://redis:6379/0
+    AUTH_BASE_URL: ${AUTH_BASE_URL:-http://127.0.0.1:${ARION_PORT:-5001}}
+    FRONTEND_URL: ${FRONTEND_URL:-}
+    SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+    SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
+    SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env (see .env.example)}
+    MASTER_PASSWORD: ${MASTER_PASSWORD:?Set MASTER_PASSWORD in .env (see .env.example)}
+    HOSTED_MODE: ${HOSTED_MODE:-false}
+    ALLOW_YTMUSIC_BROWSER_LOGIN: ${ALLOW_YTMUSIC_BROWSER_LOGIN:-}
+    GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+    GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+    GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+    GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+    WEB_WORKERS: ${WEB_WORKERS:-2}
+    SYNC_WORKERS: ${SYNC_WORKERS:-2}
+    VAULT_ADDR: ${VAULT_ADDR:-}
+    VAULT_TOKEN: ${VAULT_TOKEN:-}
+    VAULT_ROLE_ID: ${VAULT_ROLE_ID:-}
+    VAULT_SECRET_ID: ${VAULT_SECRET_ID:-}
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
 services:
+  web:
+    <<: *arion
+    command: ["./scripts/start_prod.sh", "web"]
+    ports:
+      # Reachable from this computer only: a self-hosted server has no sign-in of its own.
+      - "127.0.0.1:${ARION_PORT:-5001}:5001"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/api/ready', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 90s
+      start_interval: 2s
+
+  worker:
+    <<: *arion
+    command: ["./scripts/start_prod.sh", "worker"]
+    depends_on:
+      web: { condition: service_healthy }  # the web service applies the migrations
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A backend.celery_app.celery inspect ping --destination celery@$$HOSTNAME --timeout 8"]
+      interval: 60s
+      timeout: 20s
+      start_period: 90s
+      start_interval: 5s
+
   postgres:
     image: postgres:15-alpine
-    container_name: musync-postgres
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: musync
-      POSTGRES_USER: postgres
+      POSTGRES_DB: arion
       POSTGRES_PASSWORD: postgres
-    ports:
-      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "arion"]
+      interval: 5s
+      start_period: 60s  # the first start creates the database
+      start_interval: 1s
 
-  musync:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: musync
-    ports:
-      - "5001:5001"
-    environment:
-      - AUTH_BASE_URL=${AUTH_BASE_URL:-http://localhost:5001}
-      - SPOTIFY_CLIENT_ID=${SPOTIFY_CLIENT_ID}
-      - SPOTIFY_CLIENT_SECRET=${SPOTIFY_CLIENT_SECRET}
-      - GOOGLE_OAUTH_CLIENT_ID=${GOOGLE_OAUTH_CLIENT_ID}
-      - GOOGLE_OAUTH_CLIENT_SECRET=${GOOGLE_OAUTH_CLIENT_SECRET}
-      - DATABASE_URL=postgresql+psycopg://postgres:postgres@postgres:5432/musync
-      - MASTER_PASSWORD=${MASTER_PASSWORD:-change_me_in_production}
-    depends_on:
-      postgres:
-        condition: service_started
+  redis:
+    image: redis:7-alpine
     restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      start_period: 30s
+      start_interval: 1s
 
 volumes:
   postgres_data:
+  redis_data:

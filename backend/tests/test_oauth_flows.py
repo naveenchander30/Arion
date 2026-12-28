@@ -36,24 +36,6 @@ class TestSpotifyLoginURL:
             assert len(session['spotify_state']) > 0
 
 
-class TestYtMusicLoginURL:
-    """Test YouTube Music OAuth login URL generation"""
-
-    def test_returns_url(self, app):
-        with app.test_request_context():
-            url = OAuthFlows.ytmusic_login_url()
-            assert url is not None
-            assert url.startswith('https://accounts.google.com/o/oauth2/auth')
-
-    def test_sets_session_state(self, app):
-        with app.test_request_context():
-            from flask import session
-            assert 'ytmusic_state' not in session
-            OAuthFlows.ytmusic_login_url()
-            assert 'ytmusic_state' in session
-            assert len(session['ytmusic_state']) > 0
-
-
 class TestSpotifyCallback:
     """Test Spotify OAuth callback handling"""
 
@@ -63,11 +45,11 @@ class TestSpotifyCallback:
                 OAuthFlows.handle_spotify_callback(
                     authorization_code='code123',
                     state='wrong_state',
-                    user_id='test_user'
+                    user_id='default_user'
                 )
 
     @patch('backend.auth.oauth_flows.requests.post')
-    def test_successful_token_exchange(self, mock_post, app, default_user):
+    def test_successful_token_exchange(self, mock_post, app, user):
         with app.test_request_context():
             from flask import session
             OAuthFlows.spotify_login_url()
@@ -86,12 +68,12 @@ class TestSpotifyCallback:
             result = OAuthFlows.handle_spotify_callback(
                 authorization_code='code123',
                 state=state,
-                user_id='test_user'
+                user_id='default_user'
             )
             assert result is True
 
     @patch('backend.auth.oauth_flows.requests.post')
-    def test_failed_token_exchange_raises_error(self, mock_post, app, default_user):
+    def test_failed_token_exchange_raises_error(self, mock_post, app, user):
         with app.test_request_context():
             from flask import session
             OAuthFlows.spotify_login_url()
@@ -106,5 +88,5 @@ class TestSpotifyCallback:
                 OAuthFlows.handle_spotify_callback(
                     authorization_code='bad_code',
                     state=state,
-                    user_id='test_user'
+                    user_id='default_user'
                 )

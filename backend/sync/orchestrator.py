@@ -1,466 +1,361 @@
-import threading
-import time
-from datetime import datetime, timezone
-from backend.database import db, SyncJob, FailedTrack, PlaylistSnapshot
-from backend.sync.spotify_client import SpotifyClient
-from backend.sync.ytmusic_client import YTMusicClient
-from backend.sync.matcher import find_best_match, calculate_match_score
-from backend.sync.checkpoint import CheckpointManager
+"""One sync, in either direction, that is safe to run again.
+
+For every playlist: read both sides, work out which tracks are missing, add only those. Nothing
+is ever removed. A second run finds nothing to add, so a sync that was cancelled or crashed is
+resumed by simply starting it again.
+"""
+import logging
+from datetime import timedelta
+
+from backend.database import FailedTrack, PlaylistLink, SyncJob, TrackLink, db
+from backend.sync import matcher
+from backend.sync.cover_art import settle_close_call
+from backend.sync.errors import ProviderAuthError, ProviderError, ProviderNotFound, ProviderWriteBlocked
+from backend.sync.types import Playlist, Track
+from backend.utils.time import utcnow
+
+logger = logging.getLogger(__name__)
+
+WRITE_EVERY = 50  # tracks; small enough that progress and cancelling stay responsive
+MAX_CANDIDATES = 5
+MAX_SEARCH_FAILURES_IN_A_ROW = 5
+PREVIEW_TRACKS_PER_PLAYLIST = 200
+SEARCH_AGAIN_AFTER = timedelta(days=7)  # how long an unanswered review item is taken as is
+SERVICE_NAMES = {'spotify': 'Spotify', 'ytmusic': 'YouTube Music'}
 
 
-def normalize_ytmusic_track(track):
-    """Convert YT Music track format to matcher format"""
-    thumbnails = track.get('thumbnails', [])
-    thumbnail_url = thumbnails[0].get('url') if thumbnails else None
-    
-    album = track.get('album', {})
-    album_name = album.get('name') if isinstance(album, dict) else (album or None)
-    
-    return {
-        'name': track.get('title', track.get('name', '')),
-        'artists': [a.get('name', '') for a in track.get('artists', []) if isinstance(a, dict)] if track.get('artists') else [],
-        'duration_ms': int(track.get('durationMs', track.get('duration_ms', 0) or 0)) if track.get('durationMs') or track.get('duration_ms') else 0,
-        'album_name': album_name,
-        'thumbnail_url': thumbnail_url,
-        'videoId': track.get('videoId'),
-        'videoType': track.get('videoType'),
-    }
-
-
-def normalize_spotify_track(track):
-    """Convert Spotify track format to matcher format"""
-    album = track.get('album', {})
-    images = album.get('images', [])
-    thumbnail_url = images[0].get('url') if images else None
-    
-    return {
-        'name': track.get('name', track.get('title', '')),
-        'artists': [a.get('name', '') for a in track.get('artists', []) if isinstance(a, dict)] if track.get('artists') else [],
-        'duration_ms': track.get('duration_ms', int(track.get('durationMs', 0) or 0)),
-        'album_name': album.get('name') if album else None,
-        'thumbnail_url': thumbnail_url,
-        'uri': track.get('uri'),
-        'isrc': track.get('external_ids', {}).get('isrc') if track.get('external_ids') else None
-    }
+class SyncStopped(Exception):
+    """The user cancelled, or the job was closed from outside while this worker was busy."""
 
 
 class SyncOrchestrator:
-    """Orchestrate sync operations between Spotify and YouTube Music"""
-    
-    def __init__(self, user_id: str):
-        self.user_id = user_id
-        self.spotify = SpotifyClient(user_id)
-        self.ytmusic = YTMusicClient(user_id)
-        self.sync_logs = []
-        self.is_running = False
-        self.lock = threading.Lock()
-    
-    def log(self, message: str, level: str = "INFO"):
-        """Add log message"""
-        timestamp = datetime.now(timezone.utc).replace(tzinfo=None).strftime('%H:%M:%S')
-        log_entry = {
-            "timestamp": timestamp,
-            "level": level,
-            "message": message
+    """Runs one SyncJob with a client for each side. See the module docstring for the approach."""
+
+    def __init__(self, job: SyncJob, source, target, settle=settle_close_call):
+        self.job = job
+        self.source = source
+        self.target = target
+        self.settle = settle
+        self.search_failures = 0
+
+    # --- The run as a whole ------------------------------------------------------------------
+
+    def run(self):
+        try:
+            self._sync_library()
+            self._finish('success')
+        except SyncStopped:
+            self._finish('cancelled')
+        except ProviderAuthError as error:
+            self._finish('failed', str(error))
+            raise
+        except ProviderError as error:
+            self._finish('failed', str(error))
+        except Exception:
+            logger.exception('Sync %s crashed', self.job.id)
+            self._finish('failed', f'Arion ran into an unexpected problem. The server log has the details (sync {self.job.id}).')
+
+    def _finish(self, status: str, error: str = None):
+        db.session.rollback()  # drop whatever half-finished change caused the error
+        db.session.refresh(self.job)
+        if self.job.status != 'running':
+            return  # already closed from outside
+        self.job.status = status
+        self.job.error_message = error
+        self.job.completed_at = utcnow()
+        if status == 'success':
+            self.job.progress_percentage = 100
+        db.session.commit()
+
+    def _sync_library(self):
+        job = self.job
+        # An expired sign-in can look like an empty library, so prove both before reading anything.
+        self.source.check_session()
+        self.target.check_session()
+
+        playlists = self.source.get_playlists()
+        self.target_playlists = {p.id: p for p in self.target.get_playlists() if p.owned}
+        self.playlist_links = self._load_playlist_links()
+        job.total_playlists = len(playlists)
+        job.preview = [] if job.dry_run else None
+        db.session.commit()
+
+        for position, playlist in enumerate(playlists):
+            self._pulse(current_playlist_name=playlist.name[:255], current_track_name=None,
+                        current_track_artist=None, current_track_image_url=None,
+                        progress_percentage=int(position / len(playlists) * 100))
+            try:
+                tracks = self.source.get_tracks(playlist.id)
+            except ProviderNotFound:
+                self._note(f'"{playlist.name}" was skipped: {SERVICE_NAMES[job.source_service]} does not let Arion read it.')
+                continue
+            self._sync_playlist(playlist, tracks, position / len(playlists), 1 / len(playlists))
+
+    def _pulse(self, **changes):
+        """Show progress, prove the worker is alive and notice a request to stop."""
+        for name, value in changes.items():
+            setattr(self.job, name, value)
+        self.job.heartbeat_at = utcnow()
+        db.session.commit()
+        db.session.refresh(self.job, ['status', 'cancel_requested'])
+        if self.job.cancel_requested or self.job.status != 'running':
+            raise SyncStopped
+
+    def _note(self, text: str):
+        self.job.notes = [*(self.job.notes or []), text]
+        db.session.commit()
+
+    # --- One playlist ------------------------------------------------------------------------
+
+    def _sync_playlist(self, playlist: Playlist, tracks: list, start: float, share: float):
+        job = self.job
+        tracks = list({track.id: track for track in tracks}.values())
+        job.total_tracks += len(tracks)
+
+        target_id = self._find_target_playlist(playlist)
+        existing = self.target.get_tracks(target_id) if target_id else []
+        self.present = {track.id for track in existing}
+        self.present_by_title = {}
+        for track in existing:
+            self.present_by_title.setdefault(matcher.parse_title(track.name).core, []).append(track)
+        self.links, self.reverse_links = self._load_track_links([track.id for track in tracks])
+        waiting = self._load_waiting_reviews(playlist)
+        preview = {'playlist': playlist.name, 'creates_playlist': target_id is None, 'already_there': 0,
+                   'to_add': 0, 'to_review': 0, 'left_out': 0, 'tracks': []}
+
+        to_add = {}  # target id -> source track, in playlist order
+        for index, track in enumerate(tracks):
+            self._pulse(current_track_name=track.name[:255], current_track_artist=track.artist_line[:255],
+                        current_track_image_url=track.image_url,
+                        progress_percentage=int((start + share * index / len(tracks)) * 100))
+            old_review = waiting.pop(track.id, None)
+            match_id, review = self._decide(track, old_review)
+
+            if match_id is None and review is None:
+                preview['left_out'] += 1
+            elif match_id in self.present or match_id in to_add:
+                job.already_there += 1
+                preview['already_there'] += 1
+            elif match_id:
+                to_add[match_id] = track
+                preview['to_add'] += 1
+                self._preview_track(preview, track, 'add')
+            else:
+                job.failed_tracks += 1
+                preview['to_review'] += 1
+                self._preview_track(preview, track, 'review', review['reason'])
+
+            if not job.dry_run:
+                self._store_review(playlist, track, review, old_review)
+                if len(to_add) >= WRITE_EVERY:
+                    target_id = self._write(playlist, target_id, to_add)
+                    to_add = {}
+
+        if job.dry_run:
+            job.added_tracks += len(to_add)
+            job.preview = [*job.preview, preview]
+        else:
+            if to_add:
+                self._write(playlist, target_id, to_add)
+            # Whatever is still waiting belongs to tracks that have left the playlist.
+            for review in waiting.values():
+                self._drop_review(review)
+        db.session.commit()
+
+    @staticmethod
+    def _preview_track(preview: dict, track: Track, action: str, reason: str = None):
+        if len(preview['tracks']) < PREVIEW_TRACKS_PER_PLAYLIST:
+            preview['tracks'].append({'title': track.name, 'artists': track.artist_line, 'action': action, 'reason': reason})
+
+    def _write(self, playlist: Playlist, target_id: str | None, to_add: dict) -> str:
+        """Add tracks, creating the playlist if needed, and count only what the service confirmed."""
+        if target_id is None:
+            target_id = self.target.create_playlist(playlist.name, playlist.description)
+            self.target_playlists[target_id] = Playlist(target_id, playlist.name)
+            self._remember_playlist(playlist.id, target_id)
+        result = self.target.add_tracks(target_id, list(to_add))
+        self.present.update(result.added)
+        self.job.added_tracks += len(result.added)
+        for match_id, reason in result.refused.items():
+            self.job.failed_tracks += 1
+            self._store_review(playlist, to_add[match_id], {'reason': reason, 'candidates': [], 'version': None}, None)
+        db.session.commit()
+        return target_id
+
+    # --- Which playlist ----------------------------------------------------------------------
+
+    def _load_playlist_links(self) -> dict:
+        """Source playlist id -> target playlist id, learned from syncs in either direction."""
+        job, links = self.job, {}
+        for link in PlaylistLink.query.filter_by(user_id=job.user_id):
+            if (link.source_service, link.target_service) == (job.source_service, job.target_service):
+                links[link.source_playlist_id] = link.target_playlist_id
+            elif (link.source_service, link.target_service) == (job.target_service, job.source_service):
+                links.setdefault(link.target_playlist_id, link.source_playlist_id)
+        return links
+
+    def _find_target_playlist(self, playlist: Playlist) -> str | None:
+        linked = self.playlist_links.get(playlist.id)
+        if linked in self.target_playlists:
+            return linked
+        taken = set(self.playlist_links.values())
+        wanted = playlist.name.strip().casefold()
+        for candidate in self.target_playlists.values():
+            if candidate.name.strip().casefold() == wanted and candidate.id not in taken:
+                if self.job.dry_run:
+                    self.playlist_links[playlist.id] = candidate.id
+                else:
+                    self._remember_playlist(playlist.id, candidate.id)
+                return candidate.id
+        return None
+
+    def _remember_playlist(self, source_id: str, target_id: str):
+        job = self.job
+        key = dict(user_id=job.user_id, source_service=job.source_service, source_playlist_id=source_id,
+                   target_service=job.target_service)
+        link = PlaylistLink.query.filter_by(**key).first() or PlaylistLink(**key)
+        link.target_playlist_id = target_id
+        db.session.add(link)
+        db.session.commit()
+        self.playlist_links[source_id] = target_id
+
+    # --- Which track -------------------------------------------------------------------------
+
+    def _load_track_links(self, track_ids: list) -> tuple:
+        job, links, reverse = self.job, {}, {}
+        for start in range(0, len(track_ids), 500):
+            ids = track_ids[start:start + 500]
+            for link in TrackLink.query.filter(
+                    TrackLink.user_id == job.user_id, TrackLink.source_service == job.source_service,
+                    TrackLink.target_service == job.target_service, TrackLink.source_track_id.in_(ids)):
+                links[link.source_track_id] = link
+            # Syncing back must return to the track it came from, not to a third version of it.
+            for link in TrackLink.query.filter(
+                    TrackLink.user_id == job.user_id, TrackLink.source_service == job.target_service,
+                    TrackLink.target_service == job.source_service, TrackLink.target_track_id.in_(ids)):
+                reverse.setdefault(link.target_track_id, []).append(link.source_track_id)
+        return links, reverse
+
+    def _decide(self, track: Track, old_review) -> tuple:
+        """(target track id, None) for a match, (None, review) to ask, (None, None) to leave out."""
+        link = self.links.get(track.id)
+        if link and link.origin == TrackLink.IGNORED:
+            return None, None
+        if link and (link.origin == TrackLink.MANUAL or link.matcher_version == matcher.MATCHER_VERSION):
+            return link.target_track_id, None
+
+        came_from = self.reverse_links.get(track.id)
+        if came_from:
+            return next((i for i in came_from if i in self.present), came_from[0]), None
+
+        # Often the track is already there, added by hand. Finding it costs no search.
+        there = matcher.rank(track, self.present_by_title.get(matcher.parse_title(track.name).core, []))
+        if there and there[0].accepted:
+            self._remember_track(track.id, there[0].track.id)
+            return there[0].track.id, None
+
+        if old_review and self._still_current(old_review):
+            return None, {'reason': old_review.reason, 'candidates': old_review.candidates or [],
+                          'version': old_review.matcher_version, 'searched_at': old_review.last_attempted_at}
+        return self._search(track)
+
+    @staticmethod
+    def _still_current(review: FailedTrack) -> bool:
+        return (review.matcher_version == matcher.MATCHER_VERSION and review.last_attempted_at is not None
+                and review.last_attempted_at > utcnow() - SEARCH_AGAIN_AFTER)
+
+    def _search(self, track: Track) -> tuple:
+        found, ranked = [], []
+        try:
+            for query in self._queries(track):
+                found += self.target.search(query)
+                ranked = matcher.rank(track, found)
+                if ranked:
+                    ranked[0] = self.settle(track, ranked[0])
+                    if ranked[0].accepted:
+                        self._remember_track(track.id, ranked[0].track.id)
+                        self.search_failures = 0
+                        return ranked[0].track.id, None
+            self.search_failures = 0
+        except (ProviderAuthError, ProviderWriteBlocked):
+            raise
+        except ProviderError as error:
+            self.search_failures += 1
+            if self.search_failures >= MAX_SEARCH_FAILURES_IN_A_ROW:
+                raise
+            return None, {'reason': f'The search failed: {error}', 'candidates': [], 'version': None}
+        ranked.sort(key=lambda match: match.score, reverse=True)
+        return None, {
+            'reason': matcher.review_reason(ranked),
+            'candidates': [self._candidate(match) for match in ranked[:MAX_CANDIDATES]],
+            'version': matcher.MATCHER_VERSION,
         }
-        
-        with self.lock:
-            self.sync_logs.append(log_entry)
-            
-    def _search_and_match_ytmusic(self, query_track, threshold=0.90):
-        """Perform multi-stage search fallback for YouTube Music target"""
-        # Tier 1: Title + Artist
-        q1 = f"{query_track['name']} {' '.join(query_track['artists'])}"
-        normalized = []
-        try:
-            results = self.ytmusic.search(q1, limit=5)
-            video_results = [r for r in results if r.get('videoType') == 'MUSIC_VIDEO_TYPE_ATV' or r.get('videoId')]
-            normalized = [normalize_ytmusic_track(r) for r in video_results]
-            best = find_best_match(query_track, normalized, threshold)
-            if best:
-                return best, normalized
-        except Exception as e:
-            self.log(f"YTMusic Tier 1 search failed: {e}", "WARNING")
 
-        # Tier 2: Title + Album
-        album_name = query_track.get('album_name')
-        if album_name:
-            q2 = f"{query_track['name']} {album_name}"
-            try:
-                results2 = self.ytmusic.search(q2, limit=5)
-                video_results2 = [r for r in results2 if r.get('videoType') == 'MUSIC_VIDEO_TYPE_ATV' or r.get('videoId')]
-                normalized2 = [normalize_ytmusic_track(r) for r in video_results2]
-                best = find_best_match(query_track, normalized2, threshold)
-                if best:
-                    return best, normalized2
-                
-                # Combine unique results
-                seen = set()
-                combined = []
-                for item in normalized + normalized2:
-                    vid = item.get('videoId')
-                    if vid and vid not in seen:
-                        seen.add(vid)
-                        combined.append(item)
-                return None, combined[:5]
-            except Exception as e:
-                self.log(f"YTMusic Tier 2 search failed: {e}", "WARNING")
-                
-        return None, normalized[:5]
+    def _queries(self, track: Track):
+        """Searches to try in turn; later ones run only if no earlier result was good enough."""
+        spotify = self.target.service == 'spotify'
+        if track.isrc and spotify:
+            yield f'isrc:{track.isrc}'
+        artist = track.artists[0] if track.artists else ''
+        yield f'{track.name} {artist}'.strip()
+        if track.isrc and not spotify:
+            yield track.isrc  # undocumented, but YouTube Music often finds a recording by its code
+        if track.album:
+            yield f'{track.name} {track.album}'
 
-    def _search_and_match_spotify(self, query_track, threshold=0.90):
-        """Perform multi-stage search fallback for Spotify target"""
-        # Tier 0: Exact ISRC match
-        isrc = query_track.get('isrc')
-        if isrc:
-            try:
-                results = self.spotify.search_track(f"isrc:{isrc}", limit=5)
-                tracks_list = results.get('tracks', {}).get('items', [])
-                normalized = [normalize_spotify_track(r) for r in tracks_list]
-                best = find_best_match(query_track, normalized, threshold)
-                if best:
-                    return best, normalized
-            except Exception as e:
-                self.log(f"Spotify ISRC search failed: {e}", "WARNING")
+    def _candidate(self, match: matcher.Match) -> dict:
+        track = match.track
+        return {
+            'title': track.name, 'artists': list(track.artists), 'album_name': track.album or '',
+            'duration_ms': track.duration_ms, 'thumbnail_url': track.image_url or '',
+            'videoId' if self.target.service == 'ytmusic' else 'uri': track.id,
+            'videoType': track.video_type or '', 'match_score': match.score, 'reasons': list(match.reasons),
+        }
 
-        # Tier 1: Title + Artist
-        q1 = f"{query_track['name']} {' '.join(query_track['artists'])}"
-        normalized = []
-        try:
-            results = self.spotify.search_track(q1, limit=5)
-            tracks_list = results.get('tracks', {}).get('items', [])
-            normalized = [normalize_spotify_track(r) for r in tracks_list]
-            best = find_best_match(query_track, normalized, threshold)
-            if best:
-                return best, normalized
-        except Exception as e:
-            self.log(f"Spotify Tier 1 search failed: {e}", "WARNING")
+    def _remember_track(self, source_id: str, target_id: str):
+        link = self.links.get(source_id)
+        if link is None:
+            link = TrackLink(user_id=self.job.user_id, source_service=self.job.source_service,
+                             source_track_id=source_id, target_service=self.job.target_service)
+            self.links[source_id] = link
+            db.session.add(link)
+        link.target_track_id, link.origin = target_id, TrackLink.AUTO
+        link.matcher_version = matcher.MATCHER_VERSION
 
-        # Tier 2: Title + Album
-        album_name = query_track.get('album_name')
-        if album_name:
-            q2 = f"{query_track['name']} album:{album_name}"
-            try:
-                results2 = self.spotify.search_track(q2, limit=5)
-                tracks_list2 = results2.get('tracks', {}).get('items', [])
-                normalized2 = [normalize_spotify_track(r) for r in tracks_list2]
-                best = find_best_match(query_track, normalized2, threshold)
-                if best:
-                    return best, normalized2
-                
-                # Combine unique results
-                seen = set()
-                combined = []
-                for item in normalized + normalized2:
-                    uri = item.get('uri')
-                    if uri and uri not in seen:
-                        seen.add(uri)
-                        combined.append(item)
-                return None, combined[:5]
-            except Exception as e:
-                self.log(f"Spotify Tier 2 search failed: {e}", "WARNING")
-                
-        return None, normalized[:5]
-            
-    def sync_spotify_to_ytmusic(self, job_id: str = None, resume_from: dict = None):
-        """Sync Spotify playlists to YouTube Music"""
-        self.is_running = True
-        self.log("Starting Spotify → YouTube Music sync")
-        
-        try:
-            if job_id:
-                job = db.session.get(SyncJob, job_id)
+    # --- The review queue --------------------------------------------------------------------
+
+    def _load_waiting_reviews(self, playlist: Playlist) -> dict:
+        """Unanswered items earlier syncs left for this playlist, by source track."""
+        if self.job.dry_run:
+            return {}
+        job = self.job
+        rows = FailedTrack.query.join(SyncJob).filter(
+            SyncJob.user_id == job.user_id, SyncJob.source_service == job.source_service,
+            SyncJob.target_service == job.target_service, SyncJob.id != job.id,
+            FailedTrack.source_playlist_id == playlist.id, FailedTrack.resolved.is_(False)).all()
+        waiting = {}
+        for row in rows:
+            if row.source_track_id in waiting:
+                self._drop_review(row)
             else:
-                job = SyncJob(
-                    user_id=self.user_id,
-                    job_type='sync',
-                    source_service='spotify',
-                    target_service='ytmusic',
-                    status='running',
-                    started_at=datetime.now(timezone.utc).replace(tzinfo=None)
-                )
-                db.session.add(job)
-                db.session.commit()
-                job_id = job.id
-                
-            checkpoint = resume_from or CheckpointManager.load_checkpoint(job_id)
-            start_playlist_index = checkpoint.get('playlist_index', 0)
-            
-            self.log("Fetching Spotify playlists")
-            playlists = self.spotify.get_playlists()
-            job.total_playlists = len(playlists)
-            db.session.commit()
-            
-            for playlist_idx, playlist in enumerate(playlists):
-                if playlist_idx < start_playlist_index:
-                    continue
-                    
-                self.log(f"Processing playlist: {playlist['name']}")
-                job.current_playlist_name = playlist['name']
-                job.current_track_name = None
-                job.current_track_image_url = None
-                job.progress_percentage = int((playlist_idx / len(playlists)) * 100)
-                db.session.commit()
-                
-                spotify_tracks = self.spotify.get_playlist_tracks(playlist['id'])
-                job.total_tracks += len(spotify_tracks)
-                
-                ytmusic_playlists = self.ytmusic.get_playlists()
-                existing_playlist = None
-                for yt_pl in ytmusic_playlists:
-                    if yt_pl.get('title') == playlist['name']:
-                        existing_playlist = yt_pl
-                        break
-                        
-                if not existing_playlist:
-                    self.log(f"Creating YouTube Music playlist: {playlist['name']}")
-                    new_playlist = self.ytmusic.create_playlist(
-                        title=playlist['name'],
-                        description=playlist.get('description', '')
-                    )
-                    playlist_id = new_playlist.get('playlistId')
-                else:
-                    playlist_id = existing_playlist.get('playlistId')
-                    self.log(f"Using existing YouTube Music playlist: {playlist['name']}")
-                    
-                video_ids_to_add = []
-                
-                for track_data in spotify_tracks:
-                    track = track_data.get('track', {})
-                    if not track:
-                        continue
-                        
-                    job.current_track_name = track.get('name', '')
-                    job.current_track_artist = ", ".join([a.get('name', '') for a in track.get('artists', [])])
-                    album = track.get('album', {})
-                    images = album.get('images', [])
-                    job.current_track_image_url = images[0].get('url') if images else None
-                    
-                    query_track = normalize_spotify_track(track)
-                    
-                    try:
-                        best_match, normalized_results = self._search_and_match_ytmusic(query_track, threshold=0.90)
-                        
-                        if best_match:
-                            video_id = best_match.get('videoId')
-                            if video_id and video_id not in video_ids_to_add:
-                                video_ids_to_add.append(video_id)
-                                job.added_tracks += 1
-                                self.log(f"Matched: {query_track['name']}")
-                        else:
-                            # Build candidates list for resolution review
-                            candidates_list = []
-                            for candidate in normalized_results:
-                                score = calculate_match_score(query_track, candidate)
-                                candidates_list.append({
-                                    'title': candidate.get('name', ''),
-                                    'artists': candidate.get('artists', []),
-                                    'album_name': candidate.get('album_name', ''),
-                                    'duration_ms': candidate.get('duration_ms', 0),
-                                    'thumbnail_url': candidate.get('thumbnail_url', ''),
-                                    'videoId': candidate.get('videoId', ''),
-                                    'videoType': candidate.get('videoType', ''),
-                                    'match_score': round(score, 3)
-                                })
-                            candidates_list.sort(key=lambda x: x['match_score'], reverse=True)
-                            
-                            failed_track = FailedTrack(
-                                sync_job_id=job_id,
-                                track_name=query_track['name'],
-                                artist_names=", ".join(query_track['artists']),
-                                reason="No match found",
-                                playlist_name=playlist['name'],
-                                query_isrc=query_track.get('isrc'),
-                                query_album_name=query_track.get('album_name'),
-                                candidates=candidates_list[:5]
-                            )
-                            db.session.add(failed_track)
-                            job.failed_tracks += 1
-                            self.log(f"Not found: {query_track['name']}", "WARNING")
-                            
-                    except Exception as e:
-                        failed_track = FailedTrack(
-                            sync_job_id=job_id,
-                            track_name=query_track['name'],
-                            artist_names=", ".join(query_track['artists']),
-                            reason=str(e),
-                            playlist_name=playlist['name'],
-                            query_isrc=query_track.get('isrc'),
-                            query_album_name=query_track.get('album_name'),
-                            candidates=[]
-                        )
-                        db.session.add(failed_track)
-                        job.failed_tracks += 1
-                        self.log(f"Error processing track: {query_track['name']}", "ERROR")
-                        
-                    if len(video_ids_to_add) >= 20:
-                        self.ytmusic.add_playlist_items(playlist_id, video_ids_to_add[:20])
-                        video_ids_to_add = video_ids_to_add[20:]
-                        db.session.commit()
-                        
-                if video_ids_to_add:
-                    self.ytmusic.add_playlist_items(playlist_id, video_ids_to_add)
-                    db.session.commit()
-                    
-            job.status = 'success'
-            job.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
-            job.progress_percentage = 100
-            db.session.commit()
-            self.log(f"Sync complete: {job.added_tracks} added, {job.failed_tracks} failed")
-            
-        except Exception as e:
-            self.log(f"Sync failed: {str(e)}", "ERROR")
-            if job_id:
-                job = db.session.get(SyncJob, job_id)
-                if job:
-                    job.status = 'failed'
-                    job.error_message = str(e)
-                    job.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
-                    db.session.commit()
-        finally:
-            self.is_running = False
+                waiting[row.source_track_id] = row
+        return waiting
 
-    def sync_ytmusic_to_spotify(self, job_id: str = None, resume_from: dict = None):
-        """Sync YouTube Music playlists to Spotify"""
-        self.is_running = True
-        self.log("Starting YouTube Music → Spotify sync")
-        
-        try:
-            if job_id:
-                job = db.session.get(SyncJob, job_id)
-            else:
-                job = SyncJob(
-                    user_id=self.user_id,
-                    job_type='sync',
-                    source_service='ytmusic',
-                    target_service='spotify',
-                    status='running',
-                    started_at=datetime.now(timezone.utc).replace(tzinfo=None)
-                )
-                db.session.add(job)
-                db.session.commit()
-                job_id = job.id
-                
-            self.log("Fetching YouTube Music playlists")
-            playlists = self.ytmusic.get_playlists()
-            job.total_playlists = len(playlists)
-            db.session.commit()
-            
-            for playlist_idx, playlist in enumerate(playlists):
-                self.log(f"Processing playlist: {playlist.get('title', 'Unknown')}")
-                job.current_playlist_name = playlist.get('title', 'Unknown')
-                job.current_track_name = None
-                job.current_track_image_url = None
-                job.progress_percentage = int((playlist_idx / len(playlists)) * 100)
-                db.session.commit()
-                
-                playlist_data = self.ytmusic.get_playlist(playlist.get('playlistId'))
-                tracks = playlist_data.get('tracks', [])
-                job.total_tracks += len(tracks)
-                
-                spotify_playlists = self.spotify.get_playlists()
-                existing_playlist = None
-                for sp_pl in spotify_playlists:
-                    if sp_pl.get('name') == playlist.get('title'):
-                        existing_playlist = sp_pl
-                        break
-                        
-                if not existing_playlist:
-                    new_playlist = self.spotify.create_playlist(
-                        name=playlist.get('title', 'Unknown'),
-                        description=playlist.get('description', '')
-                    )
-                    playlist_id = new_playlist.get('id')
-                else:
-                    playlist_id = existing_playlist.get('id')
-                    
-                track_uris_to_add = []
-                
-                for track_data in tracks:
-                    query_track = normalize_ytmusic_track(track_data)
-                    
-                    job.current_track_name = track_data.get('title', '')
-                    job.current_track_artist = ", ".join([a.get('name', '') for a in track_data.get('artists', [])])
-                    thumbnails = track_data.get('thumbnails', [])
-                    job.current_track_image_url = thumbnails[-1].get('url') if thumbnails else None
-                    
-                    try:
-                        best_match, normalized_results = self._search_and_match_spotify(query_track, threshold=0.90)
-                        
-                        if best_match:
-                            uri = best_match.get('uri')
-                            if uri and uri not in track_uris_to_add:
-                                track_uris_to_add.append(uri)
-                                job.added_tracks += 1
-                                self.log(f"Matched: {query_track['name']}")
-                        else:
-                            # Build candidates list for resolution review
-                            candidates_list = []
-                            for candidate in normalized_results:
-                                score = calculate_match_score(query_track, candidate)
-                                candidates_list.append({
-                                    'title': candidate.get('name', ''),
-                                    'artists': candidate.get('artists', []),
-                                    'album_name': candidate.get('album_name', ''),
-                                    'duration_ms': candidate.get('duration_ms', 0),
-                                    'thumbnail_url': candidate.get('thumbnail_url', ''),
-                                    'uri': candidate.get('uri', ''),
-                                    'match_score': round(score, 3)
-                                })
-                            candidates_list.sort(key=lambda x: x['match_score'], reverse=True)
-                            
-                            failed_track = FailedTrack(
-                                sync_job_id=job_id,
-                                track_name=query_track['name'],
-                                artist_names=", ".join(query_track['artists']),
-                                reason="No match found",
-                                playlist_name=playlist.get('title', 'Unknown'),
-                                query_isrc=None,
-                                query_album_name=query_track.get('album_name'),
-                                candidates=candidates_list[:5]
-                            )
-                            db.session.add(failed_track)
-                            job.failed_tracks += 1
-                            self.log(f"Not found: {query_track['name']}", "WARNING")
-                            
-                    except Exception as e:
-                        failed_track = FailedTrack(
-                            sync_job_id=job_id,
-                            track_name=query_track['name'],
-                            artist_names=", ".join(query_track['artists']),
-                            reason=str(e),
-                            playlist_name=playlist.get('title', 'Unknown'),
-                            query_isrc=None,
-                            query_album_name=query_track.get('album_name'),
-                            candidates=[]
-                        )
-                        db.session.add(failed_track)
-                        job.failed_tracks += 1
-                        self.log(f"Error processing track: {query_track['name']}", "ERROR")
-                        
-                    if len(track_uris_to_add) >= 20:
-                        self.spotify.add_tracks_to_playlist(playlist_id, track_uris_to_add[:20])
-                        track_uris_to_add = track_uris_to_add[20:]
-                        db.session.commit()
-                        
-                if track_uris_to_add:
-                    self.spotify.add_tracks_to_playlist(playlist_id, track_uris_to_add)
-                    db.session.commit()
-                    
-            job.status = 'success'
-            job.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
-            job.progress_percentage = 100
-            db.session.commit()
-            self.log(f"Sync complete: {job.added_tracks} added, {job.failed_tracks} failed")
-            
-        except Exception as e:
-            self.log(f"Sync failed: {str(e)}", "ERROR")
-            if job_id:
-                job = db.session.get(SyncJob, job_id)
-                if job:
-                    job.status = 'failed'
-                    job.error_message = str(e)
-                    job.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
-                    db.session.commit()
-        finally:
-            self.is_running = False
+    @staticmethod
+    def _drop_review(review: FailedTrack):
+        review.sync_job.failed_tracks = max(0, (review.sync_job.failed_tracks or 0) - 1)
+        db.session.delete(review)
+
+    def _store_review(self, playlist: Playlist, track: Track, review: dict | None, old: FailedTrack | None):
+        """Keep one open question per track: a new sync takes over what an older one left."""
+        if old:
+            self._drop_review(old)
+        if review is None:
+            return
+        db.session.add(FailedTrack(
+            sync_job_id=self.job.id, track_name=track.name[:255], artist_names=track.artist_line,
+            reason=review['reason'][:255], playlist_name=playlist.name[:255], query_isrc=track.isrc,
+            query_album_name=(track.album or '')[:255] or None, candidates=review['candidates'],
+            source_track_id=track.id, source_playlist_id=playlist.id, matcher_version=review['version'],
+            last_attempted_at=review.get('searched_at') or utcnow(),
+        ))

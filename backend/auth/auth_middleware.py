@@ -2,7 +2,7 @@ from functools import wraps
 import jwt
 from flask import request, jsonify, g
 from backend.config import SECRET_KEY, HOSTED_MODE
-from backend.database.models import User
+from backend.database import User, db
 
 def token_required(f):
     @wraps(f)
@@ -27,7 +27,7 @@ def token_required(f):
             user_id = data.get('user_id')
             
             # Verify user exists in database
-            user = User.query.get(user_id)
+            user = db.session.get(User, user_id)
             if not user:
                 return jsonify({"error": "User does not exist"}), 401
                 
@@ -43,16 +43,5 @@ def token_required(f):
     return decorated
 
 def get_current_user_id():
-    """Get current authenticated user ID"""
-    if not HOSTED_MODE:
-        # Fallback to request parameter, JSON, or default_user
-        if request.view_args:
-            if 'requested_user_id' in request.view_args:
-                return request.view_args['requested_user_id']
-            if 'user_id' in request.view_args:
-                return request.view_args['user_id']
-        val = request.args.get('user_id')
-        if not val and request.is_json and request.get_json():
-            val = request.get_json().get('user_id')
-        return val or 'default_user'
-    return getattr(g, 'user_id', None)
+    """The signed-in user in hosted mode, the only user in self-hosted mode"""
+    return g.user_id

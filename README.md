@@ -1,184 +1,101 @@
-# MuSync 2.0
+# Arion
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Docker](https://img.shields.io/badge/Docker-Ready-blue.svg)](https://www.docker.com/)
-[![React](https://img.shields.io/badge/Frontend-React_18-61DAFB.svg)](https://reactjs.org/)
-[![Flask](https://img.shields.io/badge/Backend-Flask_3.0-000000.svg)](https://flask.palletsprojects.com/)
-[![PostgreSQL](https://img.shields.io/badge/Database-PostgreSQL-336791.svg)](https://www.postgresql.org/)
-[![Redis](https://img.shields.io/badge/Redis-Active-red.svg)](https://redis.io/)
-[![Celery](https://img.shields.io/badge/Celery-Worker-green.svg)](https://docs.celeryq.dev/)
+[![CI](https://github.com/naveenchander30/arion/actions/workflows/ci.yml/badge.svg)](https://github.com/naveenchander30/arion/actions/workflows/ci.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-**MuSync** is a self-hosted, enterprise-ready playlist synchronization engine that bridges Spotify and YouTube Music. You provide your own API keys, and everything runs locally or within your private cluster.
+Arion copies playlists between Spotify and YouTube Music, in both directions, on a server you run. It adds the tracks it is sure of and asks you about the rest.
 
-## Features
+The name comes from Herodotus: Arion was a musician whom a dolphin carried safely across the sea.
 
-- **Self-Hosted**: No external services, no cloud dependencies. Runs entirely on your machine.
-- **Bidirectional Sync**: Transfer playlists both ways (Spotify ↔ YouTube Music).
-- **Hybrid Smart Matcher**: Combined textual scoring (fuzzy matching on name, artist, and duration) and visual-similarity checks of album cover art using **Pillow average-hashing (aHash)**.
-- **Celery & Redis Worker**: Asynchronous, non-blocking sync task execution processed by detached background workers.
-- **Coordinated Rate Limiting**: Coordinated Redis sorted-set sliding-window rate limiter with an in-memory thread-locked fallback to avoid API throttling.
-- **Secret Key Rotation**: Secure integration with **HashiCorp Vault** for token/AppRole credential encryption key rotation.
-- **Alembic Migrations**: Structured database schema evolution.
-- **Resumable Syncs**: Checkpoint system to resume failed syncs from where they stopped.
-- **Real-Time Dashboard**: Live sync progress, track-by-track status updates, and history.
-- **Neo Design**: Minimalist, high-end dark UI with true black backgrounds, custom HSL styling, Inter typography, and micro-animations.
+**[Try the demo](https://naveenchander30.github.io/arion/)**: every screen, on made-up data, in your browser. No account needed.
 
-## Prerequisites
+| Overview | A sync in flight |
+|---|---|
+| ![Overview: totals and recent syncs](docs/screenshots/dashboard.png) | ![Sync screen with a sync running](docs/screenshots/sync-panel.png) |
 
-- Docker & Docker Compose
-- Spotify Developer Account (free)
-- Google Cloud / YouTube Developer Account (free)
-- Redis (required for background tasks and sliding window rate limiting)
-- *Optional:* HashiCorp Vault instance (for secure master key storage and rotation)
+| Review queue | Landing page |
+|---|---|
+| ![Review queue with candidate matches and what speaks against them](docs/screenshots/review.png) | ![Landing page](docs/screenshots/landing-page.png) |
 
-## Quick Start
+## What it does
 
-### 1. Get API Credentials
+- **Syncs you can repeat.** Each run compares both playlists and adds only what is missing. A sync that was cancelled or crashed is finished by starting it again. Nothing is ever removed.
+- **Preview.** See what a sync would add, playlist by playlist, before anything changes.
+- **A matcher that would rather ask.** Live takes, remixes, covers and recordings of another length are held back, with the reason next to each candidate.
+- **A review queue with a memory.** Pick a candidate, paste a link or leave the track out. Later syncs respect the answer.
+- **Schedules** from hourly to weekly.
+- **Live progress and cancelling**, because syncs run in a background worker.
 
-**Spotify:**
-1. Go to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
-2. Create an application.
-3. Add the redirect URI: `http://localhost:5001/auth/spotify/callback`
-4. Copy the Client ID and Client Secret.
+## Run it
 
-**Google / YouTube:**
-1. Go to the [Google Cloud Console](https://console.cloud.google.com)
-2. Enable the YouTube Data API v3.
-3. Create OAuth 2.0 Credentials (Web application).
-4. Add the redirect URI: `http://localhost:5001/auth/ytmusic/callback`
-5. Copy the Client ID and Client Secret.
-
-### 2. Clone & Configure
+You need Docker and a free [Spotify developer app](https://developer.spotify.com/dashboard) with the redirect URI `http://127.0.0.1:5001/auth/spotify/callback`.
 
 ```bash
-git clone https://github.com/naveenchander30/MuSync.git
-cd MuSync
-cp .env.example .env
+git clone https://github.com/naveenchander30/arion.git
+cd arion
+cp .env.example .env   # then set SECRET_KEY and MASTER_PASSWORD, and your Spotify keys
+docker compose up --build
 ```
 
-Edit `.env` with your settings:
+Open http://127.0.0.1:5001 (Spotify does not accept `localhost`). [SETUP.md](SETUP.md) covers connecting YouTube Music, running without Docker and deploying.
 
-```env
-AUTH_BASE_URL=http://localhost:5001
-SPOTIFY_CLIENT_ID=your_spotify_client_id
-SPOTIFY_CLIENT_SECRET=your_spotify_client_secret
-GOOGLE_OAUTH_CLIENT_ID=your_google_client_id.apps.googleusercontent.com
-GOOGLE_OAUTH_CLIENT_SECRET=your_google_client_secret
-DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/musync
-MASTER_PASSWORD=your_secure_password
-
-# Redis & Celery
-CELERY_BROKER_URL=redis://localhost:6379/0
-CELERY_RESULT_BACKEND=redis://localhost:6379/0
-REDIS_URL=redis://localhost:6379/0
-
-# Optional: HashiCorp Vault Secret Management
-# VAULT_ADDR=http://127.0.0.1:8200
-# VAULT_TOKEN=your_vault_token
-```
-
-### 3. Start the Stack
-
-```bash
-docker-compose up -d
-```
-
-This commands spins up the Flask API backend, Celery worker, Redis instance, PostgreSQL database, and frontend web application. Schema migrations will run automatically on startup.
-
-Open `http://localhost:5001` in your browser and connect your music accounts.
-
-For detailed local configuration and **production SaaS cloud deployment guidelines (Vercel + Render + Neon + Upstash)**, see [SETUP.md](SETUP.md).
-
-## Architecture
+## How it works
 
 ```
-┌────────────────────────────────────────────────────────┐
-│                      Your Browser                      │
-│                 http://localhost:5001                  │
-└───────────────────────────┬────────────────────────────┘
-                            │ (JSON REST API & Frontend)
-                            v
-┌────────────────────────────────────────────────────────┐
-│                     Flask Backend                      │
-│ - OAuth Handling         - REST API Routing            │
-│ - State Checkpointing    - Rate Limiting Fallback      │
-└─────────────────────┬──────────────┬───────────────────┘
-                      │              │
-    (Queue Job)       v              v (Read/Write)
-  ┌───────────────────────┐      ┌───────────────────────┐
-  │     Redis Broker      │      │ PostgreSQL DB (Vault  │
-  │  & Sliding Window Rate│      │ encrypted tokens &    │
-  │      Limiter State    │      │ Alembic migrations)   │
-  └───────────┬───────────┘      └───────────────────────┘
-              │                              ^
-              v (Consume Job)                │ (Store/Load)
-  ┌───────────────────────┐                  │
-  │    Celery Workers     │                  │
-  │ - Image aHash Matcher │──────────────────┘
-  │ - Spotify / YT Sync   │
-  └───────────┬───────────┘
-              │ (HTTPS APIs)
-              v
-  ┌──────────────────────────────────────────────────────┐
-  │                    External APIs                     │
-  │           Spotify   ↔   YouTube Music                │
-  └──────────────────────────────────────────────────────┘
+Browser ──> Flask API (serves the React app) ──> PostgreSQL
+                     │                              ▲
+                     └──> Redis queue ──> Celery worker + scheduler ──> Spotify / YouTube Music
 ```
 
-The frontend is a single-page React app served by the Flask backend. Long-running sync jobs are offloaded to background Celery workers, ensuring the Flask application remains responsive under load.
+### Matching
 
-## Project Structure
+A candidate is scored on title (50%), artist (35%) and length (15%), after version labels and featured artists have been read out of the title. It is added without asking at 86% or more. Some findings cap the score, whatever the rest says:
 
-```
-MuSync/
-├── backend/
-│   ├── app.py                 # Flask application entry & startup checks
-│   ├── celery_app.py          # Celery configuration & factory
-│   ├── tasks.py               # Celery task definitions for async sync jobs
-│   ├── config.py              # Application settings and environment variables
-│   ├── requirements.txt       # Python dependencies (hvac, celery, redis, Pillow)
-│   ├── auth/                  
-│   │   ├── encryption.py      # AES-256 token encryption with optional Vault integration
-│   │   └── oauth.py           # Spotify & Google OAuth handshakes
-│   ├── database/              
-│   │   └── connection.py      # SQLAlchemy connection setup & session factory
-│   ├── sync/                  
-│   │   ├── matcher.py         # Fuzzy textual matcher & Pillow average-hashing visual similarity
-│   │   ├── rate_limiter.py    # Redis-coordinated sliding window rate limiter
-│   │   └── orchestrator.py    # Multi-stage playlist sync logic
-│   ├── api/                   # REST API routes (sync, dashboard status, health checks)
-│   └── tests/                 # Comprehensive Pytest suite (Vault mocks, Hashing tests)
-├── migrations/                # Alembic database migration scripts
-├── alembic.ini                # Alembic configuration
-├── frontend/
-│   ├── src/
-│   │   ├── components/        # React components (Neo true-black UI design)
-│   │   ├── test/              # Vitest test suite
-│   │   ├── App.jsx            # Application routing & dashboard view
-│   │   ├── api.js             # Client-side API interactions
-│   │   └── index.css          # Styling tokens
-│   └── tailwind.config.js     # Tailwind configurations
-├── docker-compose.yml         # Container orchestration definitions
-├── Dockerfile.backend         # Production Docker setup for Python service & Celery
-├── Dockerfile.frontend        # Production Docker setup for React build
-├── SETUP.md                   # Complete developer & deployment guide
-└── .env.example               # Configuration template
-```
+| Finding | Highest possible score |
+|---|---|
+| One side is a live take, remix, acoustic version, cover… and the other is not | 60% |
+| Title or artist similarity under 85%, or lengths more than 10 s apart | 84% |
 
-## Testing
+If nothing speaks against a candidate and it still scores between 78% and 86%, the two album covers are compared with a perceptual hash.
 
-```bash
-# Backend Test Suite (inc. Vault & Image Hashing mocks)
-cd backend
-pip install -r requirements.txt
-pytest tests/ -v
+`python -m backend.benchmark` runs the matcher over 62 labelled cases and runs in CI. It fails if any wrong track would be added.
 
-# Frontend Test Suite
-cd frontend
-npm install
-npx vitest run
-```
+| Matcher | Right track added | Rightly asked | Wrong track added | Asked needlessly |
+|---|---|---|---|---|
+| Before the rewrite | 28 | 17 | **13** | 4 |
+| Now | 33 | 29 | **0** | 0 |
 
-## License
+Read these numbers for what they are: a regression set. The cases are invented songs that reproduce known kinds of mismatch, written alongside the matcher and used to tune it. They do not say how accurate it is on your library.
 
-GNU GPLv3 License - see the [LICENSE](LICENSE) file for details.
+### Design decisions
+
+- **Repeatable instead of resumable.** An earlier version saved checkpoints. Comparing both sides first makes them unnecessary: starting again is the resume.
+- **One sync per user, enforced by the database.** A partial unique index makes a double click or an overlapping schedule harmless, even across several web processes.
+- **Dead workers are noticed.** A running sync writes a heartbeat. One that has gone silent is closed, so it cannot block the next.
+- **Schedules live in PostgreSQL.** Celery beat only asks once a minute what is due, so a restart loses nothing.
+- **Redis is allowed to fail.** Starting a sync then gives a clear error and leaves no stuck job behind; rate limits fall back to counting per process.
+
+## Tests
+
+| What | How |
+|---|---|
+| Backend: sync engine, API, access rules, migrations on SQLite and PostgreSQL | `python -m pytest backend/tests` |
+| Matcher benchmark | `python -m backend.benchmark` |
+| Frontend units and components | `cd frontend && npx vitest run` |
+| Browser flows (stubbed API and demo mode) | `cd frontend && npm run dev`, then `npm run test:e2e` |
+
+CI runs all of them, checks dependencies for known vulnerabilities, and starts the whole Docker stack from nothing. The music services are replaced by fakes in every test.
+
+## Limitations
+
+- **YouTube Music access is unofficial.** There is no public API, so Arion uses [ytmusicapi](https://github.com/sigma67/ytmusicapi) with the session of your signed-in browser. It can break when YouTube changes something, and may not be covered by YouTube's terms.
+- **That session is powerful.** It gives full access to your Google account. Arion encrypts it, but whoever runs the server can use it. Hosted mode therefore refuses it unless the operator turns it on.
+- **Spotify limits developer apps** to a few users that you invite, so a public server cannot serve everyone with one app. Users can enter their own keys.
+- **A self-hosted server has no sign-in.** Anyone who can reach the port can use it, so Docker Compose opens it to your own computer only.
+- **Order is not kept in step**, and removals are not copied.
+- **Hosted sessions** last seven days, are kept in the browser's local storage and cannot be revoked one by one.
+- **Changing `MASTER_PASSWORD`** makes saved sign-ins unreadable; you connect the services again.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under the [GNU GPLv3](LICENSE). Not affiliated with Spotify or YouTube.

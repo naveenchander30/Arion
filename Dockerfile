@@ -1,33 +1,24 @@
-FROM node:20-alpine AS frontend-build
-
+FROM node:22-alpine AS frontend-build
 WORKDIR /app/frontend
-
-COPY frontend/package*.json ./
-RUN npm install
-
+COPY frontend/package.json frontend/package-lock.json ./
+RUN CYPRESS_INSTALL_BINARY=0 npm ci
 COPY frontend/ .
 RUN npm run build
 
-FROM python:3.11-slim
-
+FROM python:3.12-slim
 WORKDIR /app
-
-RUN apt-get update && apt-get install -y gcc && rm -rf /var/lib/apt/lists/*
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/ ./backend/
-COPY alembic.ini .
 COPY migrations/ ./migrations/
-COPY scripts/start_prod.sh ./scripts/start_prod.sh
-RUN chmod +x ./scripts/start_prod.sh
-
+COPY scripts/start_prod.sh ./scripts/
 COPY --from=frontend-build /app/frontend/dist ./frontend/dist
 
+RUN useradd --system --no-create-home arion
+USER arion
+
 EXPOSE 5001
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5001/api/health')" || exit 1
-
-CMD ["./scripts/start_prod.sh"]
+CMD ["./scripts/start_prod.sh", "all"]

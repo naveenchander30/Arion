@@ -1,318 +1,548 @@
-import { useState, useEffect } from 'react'
-import { endpoints } from '../api'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, CircleCheck, ExternalLink, RefreshCw, SearchX, TriangleAlert } from 'lucide-react'
+import { endpoints, errorMessage, IS_DEMO } from '../api'
+import { isActive, useAppData, waitingForReview } from '../lib/appData'
+import { cn } from '../lib/cn'
+import { AUTO_MATCH_THRESHOLD, serviceName } from '../lib/constants'
+import { candidateUrl, formatCount, formatTrackLength, parseTargetInput, timeAgo, videoTypeLabel } from '../lib/format'
+import { hrefFor, Link } from '../lib/router'
+import { useNow } from '../lib/useNow'
+import { AlbumArt, Confidence, Direction, ServiceIcon } from './brand'
+import { Page } from './layout'
+import Button from './ui/Button'
+import { Callout, Card, EmptyState, Eyebrow, Field, Input, Kbd, Rows, Skeleton } from './ui/primitives'
+import { useToast } from './ui/Toast'
 
-export default function MismatchReview({ jobId, onBack, targetService }) {
-  const [failedTracks, setFailedTracks] = useState([])
-  const [selectedTrack, setSelectedTrack] = useState(null)
-  const [customInput, setCustomInput] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [resolving, setResolving] = useState(false)
-  const [error, setError] = useState('')
-  const [successMsg, setSuccessMsg] = useState('')
+const artistText = (artists) => (Array.isArray(artists) ? artists.filter(Boolean).join(', ') : artists || '')
 
-  const loadFailedTracks = async () => {
-    setLoading(true)
-    setError('')
-    try {
-      const res = await endpoints.sync.getReview(jobId)
-      setFailedTracks(res.data)
-      if (res.data.length > 0) {
-        setSelectedTrack(res.data[0])
-      } else {
-        setSelectedTrack(null)
-      }
-    } catch (err) {
-      console.error('Failed to load review tracks:', err)
-      setError('Failed to fetch failed track records.')
-    } finally {
-      setLoading(false)
-    }
-  }
+/** /review: every recent sync that still has tracks waiting. */
+function ReviewIndex() {
+  const { jobs, jobsLoaded } = useAppData()
+  const now = useNow(60_000)
+  const waiting = jobs.filter((job) => waitingForReview(job) > 0)
 
-  useEffect(() => {
-    loadFailedTracks()
-  }, [jobId])
+  return (
+    <Page
+      title="Review"
+      description="Tracks Arion would not add on its own. Choose the right version, or leave them out."
+      width="max-w-[1000px]"
+    >
+      {!jobsLoaded ? (
+        <Rows as="div" aria-busy="true">
+          {[0, 1].map((key) => (
+            <div key={key} className="flex items-center gap-4 py-6">
+              <Skeleton className="h-4 w-52" />
+              <Skeleton className="ml-auto h-5 w-24" />
+            </div>
+          ))}
+        </Rows>
+      ) : waiting.length === 0 ? (
+        <EmptyState
+          icon={CircleCheck}
+          title="Nothing to review"
+          description="Every track in your recent syncs was matched with confidence."
+          action={
+            <Button variant="secondary" href={hrefFor('/sync')}>
+              Start a sync
+            </Button>
+          }
+        />
+      ) : (
+        <Rows>
+            {waiting.map((job) => (
+              <li key={job.id}>
+                <Link
+                  to={`/review/${job.id}`}
+                  className="group flex items-center gap-4 py-6"
+                >
+                  <div className="min-w-0 flex-1">
+                    <Direction source={job.source_service} target={job.target_service} className="max-w-full text-xl font-bold text-fg" />
+                    <p className="mt-1 text-sm text-fg-subtle">
+                      {job.job_type === 'scheduled_sync' ? 'Scheduled sync' : 'Manual sync'} · {timeAgo(job.started_at, now)}
+                    </p>
+                  </div>
+                  <span className="shrink-0 whitespace-nowrap text-xl font-extrabold tracking-[-0.02em] text-accent">
+                    <span className="tnum">{formatCount(job.failed_tracks)}</span> to review
+                  </span>
+                  <ChevronRight
+                    className="h-6 w-6 shrink-0 text-fg-subtle transition-transform group-hover:translate-x-1.5 group-hover:text-accent"
+                    aria-hidden="true"
+                  />
+                </Link>
+              </li>
+            ))}
+        </Rows>
+      )}
+    </Page>
+  )
+}
 
-  const handleResolve = async (trackId, candidate) => {
-    setResolving(true)
-    setError('')
-    setSuccessMsg('')
-    try {
-      const payload = {}
-      if (targetService === 'ytmusic') {
-        payload.videoId = candidate.videoId
-      } else if (targetService === 'spotify') {
-        payload.uri = candidate.uri
-      }
+function CandidateRow({ number, candidate, targetService, primary, busy, disabled, onUse }) {
+  const artists = artistText(candidate.artists)
+  const usable = Boolean(targetService === 'ytmusic' ? candidate.videoId : candidate.uri)
+  // The sample tracks in the demo do not exist, so there is nothing to open.
+  const listenUrl = IS_DEMO ? null : candidateUrl(targetService, candidate)
+  const facts = [candidate.album_name, formatTrackLength(candidate.duration_ms), videoTypeLabel(candidate.videoType)].filter(Boolean)
+  const title = candidate.title || 'Untitled'
 
-      await endpoints.sync.resolveMismatch(trackId, payload)
-      setSuccessMsg(`Successfully resolved "${selectedTrack.track_name}"!`)
-      
-      // Reload failed tracks list
-      const updated = failedTracks.filter(t => t.id !== trackId)
-      setFailedTracks(updated)
-      if (updated.length > 0) {
-        setSelectedTrack(updated[0])
-      } else {
-        setSelectedTrack(null)
-      }
-    } catch (err) {
-      setError(err.response?.data?.error || 'Failed to resolve match.')
-    } finally {
-      setResolving(false)
-    }
-  }
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4 sm:px-7">
+      <span className="hidden lg:block">
+        <Kbd>{number}</Kbd>
+      </span>
+      <AlbumArt src={candidate.thumbnail_url} className="h-14 w-14" />
+      <div className="min-w-0 flex-1 basis-44">
+        <p className="truncate text-[17px] font-bold text-fg">{title}</p>
+        <p className="truncate text-[15px] text-fg-muted">{artists || 'Unknown artist'}</p>
+        {facts.length > 0 && <p className="truncate text-sm text-fg-subtle">{facts.join(' · ')}</p>}
+        {candidate.reasons?.length > 0 && <p className="mt-0.5 text-sm font-semibold text-warning">{candidate.reasons.join(' · ')}</p>}
+      </div>
+      <Confidence score={candidate.match_score} />
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        {listenUrl && (
+          <Button
+            variant="ghost"
+            size="icon"
+            href={listenUrl}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`Listen to ${title} on ${serviceName(targetService)} (opens in a new tab)`}
+            title="Listen"
+          >
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        )}
+        <Button
+          variant={primary ? 'primary' : 'secondary'}
+          size="sm"
+          onClick={onUse}
+          loading={busy}
+          disabled={disabled || !usable}
+          aria-label={`Use ${title}${artists ? ` by ${artists}` : ''}`}
+        >
+          Use this
+        </Button>
+      </div>
+    </li>
+  )
+}
 
-  const handleCustomResolve = async (e) => {
-    e.preventDefault()
-    if (!customInput.strip && !customInput.trim()) {
-      setError('Please input a valid target link or identifier.')
+/** Paste a link when none of the candidates is right. */
+function CustomLink({ targetService, hasCandidates, disabled, busy, onSubmit }) {
+  const [value, setValue] = useState('')
+  const [error, setError] = useState(null)
+  const isYouTube = targetService === 'ytmusic'
+
+  const submit = (event) => {
+    event.preventDefault()
+    const parsed = parseTargetInput(targetService, value)
+    if (parsed.error) {
+      setError(parsed.error)
       return
     }
-
-    setResolving(true)
-    setError('')
-    setSuccessMsg('')
-    try {
-      const payload = {}
-      let val = customInput.trim()
-
-      if (targetService === 'ytmusic') {
-        // Extract video ID from YouTube URL if needed
-        if (val.includes('youtube.com') || val.includes('youtu.be')) {
-          const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/
-          const match = val.match(regExp)
-          if (match && match[2].length === 11) {
-            val = match[2]
-          }
-        }
-        payload.videoId = val
-      } else if (targetService === 'spotify') {
-        // Extract track ID or URI if it's a link
-        if (val.includes('spotify.com/track/')) {
-          const parts = val.split('/track/')
-          const id = parts[1].split('?')[0]
-          val = `spotify:track:${id}`
-        }
-        payload.uri = val
-      }
-
-      await endpoints.sync.resolveMismatch(selectedTrack.id, payload)
-      setSuccessMsg(`Successfully resolved "${selectedTrack.track_name}" with custom link!`)
-      setCustomInput('')
-
-      const updated = failedTracks.filter(t => t.id !== selectedTrack.id)
-      setFailedTracks(updated)
-      if (updated.length > 0) {
-        setSelectedTrack(updated[0])
-      } else {
-        setSelectedTrack(null)
-      }
-    } catch (err) {
-      setError(err.response?.data?.error || 'Failed to resolve match with custom link.')
-    } finally {
-      setResolving(false)
-    }
-  }
-
-  const formatDuration = (ms) => {
-    if (!ms) return 'N/A'
-    const totalSecs = Math.floor(ms / 1000)
-    const mins = Math.floor(totalSecs / 60)
-    const secs = totalSecs % 60
-    return `${mins}:${secs.toString().padStart(2, '0')}`
-  }
-
-  if (loading) {
-    return (
-      <div className="p-unit-8 text-center text-on-surface-variant font-mono">
-        Loading unmatched tracks and candidates...
-      </div>
-    )
+    setError(null)
+    onSubmit(parsed.payload)
   }
 
   return (
-    <div className="p-unit-8 bg-black min-h-screen text-white flex flex-col">
-      <div className="flex items-center justify-between border-b border-outline-variant pb-unit-4 mb-unit-6">
-        <div>
-          <h1 className="text-headline-md font-bold tracking-tight mb-unit-1">Resolve Sync Mismatches</h1>
-          <p className="text-xs text-on-surface-variant">Review low-confidence and failed tracks for this sync job.</p>
-        </div>
-        <button
-          onClick={onBack}
-          className="px-unit-4 py-unit-2 border border-outline text-xs hover:bg-white/5 transition-colors font-medium"
-        >
-          ← Back to Dashboard
-        </button>
-      </div>
-
-      {successMsg && (
-        <div className="border border-success/20 bg-success/5 text-success text-xs p-unit-3 mb-unit-4 font-mono">
-          {successMsg}
-        </div>
-      )}
-
-      {error && (
-        <div className="border border-error/20 bg-error/5 text-error text-xs p-unit-3 mb-unit-4 font-mono">
-          {error}
-        </div>
-      )}
-
-      {failedTracks.length === 0 ? (
-        <div className="flex-1 flex flex-col justify-center items-center py-unit-12 border border-dashed border-outline-variant text-center">
-          <div className="text-success text-sm font-bold mb-unit-2">All Clear!</div>
-          <p className="text-xs text-on-surface-variant mb-unit-4">There are no failed or unresolved tracks left for this job.</p>
-          <button
-            onClick={onBack}
-            className="px-unit-4 py-unit-2 bg-white text-black text-xs font-semibold hover:bg-white/90 transition-colors"
-          >
-            Return to Dashboard
-          </button>
-        </div>
-      ) : (
-        <div className="flex-1 flex gap-unit-6 overflow-hidden h-[calc(100vh-200px)]">
-          {/* Left panel: List of failed tracks */}
-          <div className="w-1/3 border border-outline-variant bg-surface-dim overflow-y-auto flex flex-col">
-            <div className="border-b border-outline-variant p-unit-3 text-label-sm text-on-surface-variant uppercase font-mono tracking-wider">
-              Failed Tracks ({failedTracks.length})
-            </div>
-            <div className="divide-y divide-outline-variant">
-              {failedTracks.map((track) => (
-                <button
-                  key={track.id}
-                  onClick={() => {
-                    setSelectedTrack(track)
-                    setError('')
-                    setSuccessMsg('')
-                    setCustomInput('')
-                  }}
-                  className={`w-full text-left p-unit-4 transition-colors hover:bg-surface-bright flex flex-col ${
-                    selectedTrack?.id === track.id ? 'bg-surface border-l-2 border-white' : ''
-                  }`}
-                >
-                  <span className="text-xs font-bold text-white line-clamp-1">{track.track_name}</span>
-                  <span className="text-[11px] text-on-surface-variant line-clamp-1 mt-unit-1">{track.artist_names}</span>
-                  {track.playlist_name && (
-                    <span className="text-[9px] text-on-surface-variant uppercase tracking-wider font-mono mt-unit-2">
-                      Playlist: {track.playlist_name}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
+    <form onSubmit={submit} noValidate>
+      <Field
+        label={hasCandidates ? 'None of these? Paste the right one' : 'Paste a link to the right track'}
+        hint={isYouTube ? 'A YouTube Music or YouTube link, or the 11-character video ID.' : 'A Spotify track link, URI or ID.'}
+        error={error}
+      >
+        {(fieldProps) => (
+          <div className="flex gap-2">
+            <Input
+              {...fieldProps}
+              mono
+              value={value}
+              onChange={(event) => {
+                setValue(event.target.value)
+                if (error) setError(null)
+              }}
+              placeholder={isYouTube ? 'https://music.youtube.com/watch?v=…' : 'https://open.spotify.com/track/…'}
+              autoComplete="off"
+              spellCheck={false}
+              disabled={disabled}
+            />
+            <Button type="submit" variant="secondary" loading={busy} disabled={disabled}>
+              Add
+            </Button>
           </div>
+        )}
+      </Field>
+    </form>
+  )
+}
 
-          {/* Right panel: Details and candidates */}
-          <div className="flex-1 border border-outline-variant bg-surface flex flex-col overflow-y-auto p-unit-6">
-            {selectedTrack && (
-              <div className="space-y-unit-6">
-                {/* Selected track info */}
-                <div className="border-b border-outline-variant pb-unit-4">
-                  <div className="text-label-xs text-on-surface-variant uppercase font-mono">Original Song Query</div>
-                  <h2 className="text-sm font-bold text-white mt-unit-1">{selectedTrack.track_name}</h2>
-                  <p className="text-xs text-on-surface-variant mt-unit-1">by {selectedTrack.artist_names}</p>
-                  <div className="flex gap-unit-4 mt-unit-3 text-[10px] text-on-surface-variant font-mono">
-                    {selectedTrack.query_album_name && <span>Album: {selectedTrack.query_album_name}</span>}
-                    {selectedTrack.query_isrc && <span>ISRC: {selectedTrack.query_isrc}</span>}
-                  </div>
-                </div>
+/** /review/:jobId: work through one sync's unmatched tracks. */
+function ReviewQueue({ jobId }) {
+  const { refreshJobs } = useAppData()
+  const toast = useToast()
+  const now = useNow(60_000)
+  const regionRef = useRef(null)
 
-                {/* Candidate matches */}
-                <div>
-                  <div className="text-label-xs text-on-surface-variant uppercase font-mono mb-unit-3">Suggested Candidates ({selectedTrack.candidates?.length || 0})</div>
-                  {!selectedTrack.candidates || selectedTrack.candidates.length === 0 ? (
-                    <div className="text-xs text-on-surface-variant italic font-mono p-unit-4 border border-outline-variant bg-surface-dim">
-                      No automated match candidates found. Please search manually using the custom resolver below.
-                    </div>
-                  ) : (
-                    <div className="space-y-unit-2">
-                      {selectedTrack.candidates.map((cand, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-center justify-between border border-outline-variant p-unit-3 bg-surface-dim hover:border-outline transition-colors"
-                        >
-                          <div className="flex items-center gap-unit-3 flex-1 min-w-0 mr-unit-4">
-                            {cand.thumbnail_url ? (
-                              <img
-                                src={cand.thumbnail_url}
-                                alt="Cover"
-                                className="w-12 h-12 object-cover border border-outline-variant"
-                              />
-                            ) : (
-                              <div className="w-12 h-12 bg-black border border-outline-variant flex items-center justify-center text-[10px] text-on-surface-variant uppercase font-mono">
-                                No Art
-                              </div>
-                            )}
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-white truncate line-clamp-1">{cand.title}</div>
-                              <div className="text-[11px] text-on-surface-variant truncate mt-unit-1 line-clamp-1">
-                                {Array.isArray(cand.artists) ? cand.artists.join(', ') : cand.artists}
-                              </div>
-                              <div className="flex gap-unit-2 mt-unit-1 text-[9px] text-on-surface-variant font-mono">
-                                {cand.album_name && <span className="truncate max-w-[150px]">Album: {cand.album_name}</span>}
-                                {cand.duration_ms > 0 && <span>• {formatDuration(cand.duration_ms)}</span>}
-                              </div>
-                            </div>
-                          </div>
+  const [status, setStatus] = useState('loading') // loading | ready | missing | error
+  const [loadError, setLoadError] = useState(null)
+  const [job, setJob] = useState(null)
+  const [items, setItems] = useState([])
+  const [selectedId, setSelectedId] = useState(null)
+  const [working, setWorking] = useState(null) // { itemId, key } while a resolve request is in flight
 
-                          <div className="flex items-center gap-unit-3">
-                            <div className="text-right">
-                              <div className="text-[10px] text-on-surface-variant font-mono">Confidence</div>
-                              <div className={`text-xs font-bold font-mono ${
-                                cand.match_score >= 0.8 ? 'text-success' : cand.match_score >= 0.6 ? 'text-warning' : 'text-error'
-                              }`}>
-                                {Math.round(cand.match_score * 100)}%
-                              </div>
-                            </div>
-                            <button
-                              disabled={resolving}
-                              onClick={() => handleResolve(selectedTrack.id, cand)}
-                              className="px-unit-3 py-unit-2 bg-white text-black hover:bg-white/90 text-[11px] font-bold disabled:opacity-50 transition-colors"
-                            >
-                              Resolve
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+  const load = useCallback(async () => {
+    setStatus('loading')
+    try {
+      const [jobResponse, reviewResponse] = await Promise.all([endpoints.jobs.getById(jobId), endpoints.sync.getReview(jobId)])
+      const list = Array.isArray(reviewResponse.data) ? reviewResponse.data : []
+      setJob(jobResponse.data)
+      setItems(list)
+      setSelectedId((current) => (list.some((item) => item.id === current) ? current : (list[0]?.id ?? null)))
+      setStatus('ready')
+    } catch (error) {
+      if (error?.response?.status === 404) setStatus('missing')
+      else {
+        setLoadError(errorMessage(error, 'Could not load this review.'))
+        setStatus('error')
+      }
+    }
+  }, [jobId])
 
-                {/* Custom Resolution Link input */}
-                <div className="border-t border-outline-variant pt-unit-6">
-                  <div className="text-label-xs text-on-surface-variant uppercase font-mono mb-unit-2">Custom Resolve Link</div>
-                  <form onSubmit={handleCustomResolve} className="space-y-unit-3">
-                    <div className="text-[11px] text-on-surface-variant">
-                      Paste the direct {targetService === 'spotify' ? 'Spotify track link/URI' : 'YouTube Music track video URL/ID'} below to force add this song:
-                    </div>
-                    <div className="flex gap-unit-2">
-                      <input
-                        type="text"
-                        value={customInput}
-                        onChange={(e) => setCustomInput(e.target.value)}
-                        className="flex-1 bg-surface-dim text-white text-xs border border-outline-variant px-unit-3 py-unit-2 outline-none focus:border-outline font-mono"
-                        placeholder={
-                          targetService === 'spotify'
-                            ? 'https://open.spotify.com/track/...'
-                            : 'https://music.youtube.com/watch?v=...'
-                        }
-                        disabled={resolving}
-                      />
-                      <button
-                        type="submit"
-                        disabled={resolving || !customInput}
-                        className="px-unit-4 py-unit-2 border border-outline text-xs font-bold text-white hover:bg-white/5 disabled:opacity-50 transition-colors"
-                      >
-                        Resolve Link
-                      </button>
-                    </div>
-                  </form>
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const index = items.findIndex((item) => item.id === selectedId)
+  const selected = index === -1 ? null : items[index]
+  const targetService = job?.target_service
+  const sourceService = job?.source_service
+
+  // Shortcuts only work while focus is inside the queue, so park focus there.
+  const focusRegion = () => regionRef.current?.focus({ preventScroll: true })
+  useEffect(() => {
+    if (status === 'ready' && items.length > 0) focusRegion()
+    // Run when the queue first appears, not on every resolved item.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status])
+
+  const move = (delta) => {
+    if (items.length < 2 || index === -1) return
+    setSelectedId(items[(index + delta + items.length) % items.length].id)
+  }
+
+  /** Answer one item, then move on to the next. */
+  const settle = async (item, key, request, { title, detail, failure }) => {
+    if (working) return
+    setWorking({ itemId: item.id, key })
+    try {
+      await request()
+      const at = items.findIndex((entry) => entry.id === item.id)
+      const remaining = items.filter((entry) => entry.id !== item.id)
+      setItems(remaining)
+      setSelectedId(remaining.length ? remaining[Math.min(at, remaining.length - 1)].id : null)
+      toast.success(title, detail)
+      refreshJobs()
+      focusRegion()
+    } catch (error) {
+      toast.error(failure, errorMessage(error))
+    } finally {
+      setWorking(null)
+    }
+  }
+
+  const resolve = (item, payload, key, detail) =>
+    settle(item, key, () => endpoints.sync.resolveMismatch(item.id, payload), {
+      title: `Added to ${item.playlist_name || 'the playlist'}`,
+      detail,
+      failure: 'Could not add that track',
+    })
+
+  const leaveOut = (item) =>
+    settle(item, 'leave-out', () => endpoints.sync.dismissMismatch(item.id), {
+      title: `Left out “${item.track_name}”`,
+      detail: 'Later syncs will leave it out too.',
+      failure: 'Could not leave that track out',
+    })
+
+  const acceptCandidate = (item, candidate, position) => {
+    const payload = targetService === 'ytmusic' ? { videoId: candidate.videoId } : { uri: candidate.uri }
+    if (!Object.values(payload)[0]) return
+    resolve(item, payload, `candidate-${position}`, `${candidate.title || 'Track'} · ${artistText(candidate.artists)}`)
+  }
+
+  const onKeyDown = (event) => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+    const element = event.target
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName) || element.isContentEditable) return
+    const key = event.key.toLowerCase()
+    if (key === 'j' || key === 's') {
+      event.preventDefault()
+      move(1)
+    } else if (key === 'k') {
+      event.preventDefault()
+      move(-1)
+    } else if (/^[1-5]$/.test(key) && selected) {
+      const candidate = selected.candidates?.[Number(key) - 1]
+      if (candidate) {
+        event.preventDefault()
+        acceptCandidate(selected, candidate, Number(key) - 1)
+      }
+    }
+  }
+
+  const back = { to: '/review', label: 'All reviews' }
+
+  if (status === 'loading') {
+    return (
+      <Page title="Review" back={back}>
+        <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]" aria-busy="true">
+          <Card className="hidden space-y-3 p-4 lg:block">
+            {[0, 1, 2].map((key) => (
+              <Skeleton key={key} className="h-12 w-full" />
+            ))}
+          </Card>
+          <Card className="space-y-4 p-5">
+            <Skeleton className="h-5 w-64" />
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-16 w-full" />
+            <Skeleton className="h-16 w-full" />
+          </Card>
+        </div>
+      </Page>
+    )
+  }
+
+  if (status === 'missing') {
+    return (
+      <Page title="Review" back={back}>
+        <EmptyState icon={SearchX} title="That sync was not found" description="It may have been removed, or the link is out of date." />
+      </Page>
+    )
+  }
+
+  if (status === 'error') {
+    return (
+      <Page title="Review" back={back}>
+        <Callout
+          tone="danger"
+          icon={TriangleAlert}
+          title="Could not load this review"
+          action={
+            <Button variant="secondary" size="sm" onClick={load}>
+              Try again
+            </Button>
+          }
+        >
+          {loadError}
+        </Callout>
+      </Page>
+    )
+  }
+
+  const candidates = selected?.candidates || []
+  const threshold = Math.round(AUTO_MATCH_THRESHOLD * 100)
+  const searchFailed = selected?.reason?.startsWith('The search failed')
+  const busyHere = selected && working?.itemId === selected.id
+
+  return (
+    <Page
+      title="Review"
+      back={back}
+      description={
+        <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Direction source={sourceService} target={targetService} />
+          <span className="text-fg-subtle">· {timeAgo(job?.started_at, now)}</span>
+        </span>
+      }
+      actions={
+        isActive(job) && (
+          <Button variant="secondary" size="sm" onClick={load}>
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Refresh
+          </Button>
+        )
+      }
+    >
+      {isActive(job) && (
+        <Callout icon={RefreshCw} className="mb-5">
+          This sync is still running, so more tracks may land here. Refresh to see them.
+        </Callout>
+      )}
+
+      {items.length === 0 ? (
+        <EmptyState
+          icon={CircleCheck}
+          title="All caught up"
+          description="Every track from this sync has been dealt with."
+          action={
+            <Button variant="secondary" href={hrefFor('/')}>
+              Back to overview
+            </Button>
+          }
+        />
+      ) : (
+        <div
+          ref={regionRef}
+          tabIndex={-1}
+          role="group"
+          aria-label={`Review queue, ${items.length} ${items.length === 1 ? 'track' : 'tracks'} left`}
+          onKeyDown={onKeyDown}
+          className="grid items-start gap-8 outline-none lg:grid-cols-[320px_minmax(0,1fr)]"
+        >
+          {/* Queue (desktop) */}
+          <nav aria-label="Tracks to review" className="hidden border-y-[1.5px] border-fg lg:block">
+            <div className="flex items-center justify-between border-b border-line py-3">
+              <Eyebrow>Queue</Eyebrow>
+              <span className="tnum text-sm font-bold text-fg">{items.length} left</span>
+            </div>
+            <ul className="max-h-[62vh] divide-y divide-line overflow-y-auto">
+              {items.map((item) => {
+                const current = item.id === selectedId
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(item.id)}
+                      aria-current={current ? 'true' : undefined}
+                      className={cn(
+                        'block w-full border-l-4 py-3 pl-4 pr-2 text-left transition-colors focus-visible:-outline-offset-2',
+                        current ? 'border-accent bg-surface-2' : 'border-transparent hover:bg-surface-2',
+                      )}
+                    >
+                      <span className={cn('block truncate text-[15px] font-bold', current ? 'text-fg' : 'text-fg-muted')}>
+                        {item.track_name}
+                      </span>
+                      <span className="mt-0.5 block truncate text-sm text-fg-subtle">{item.artist_names || 'Unknown artist'}</span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line py-3 text-sm text-fg-subtle">
+              <span className="inline-flex items-center gap-1">
+                <Kbd>J</Kbd>
+                <Kbd>K</Kbd> move
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Kbd>1</Kbd>–<Kbd>5</Kbd> choose
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Kbd>S</Kbd> skip
+              </span>
+            </div>
+          </nav>
+
+          {/* The track being decided */}
+          {selected && (
+            <Card as="section" aria-label={`Deciding ${selected.track_name}`} className="overflow-hidden">
+              <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5 lg:hidden">
+                <span className="tnum text-[13px] text-fg-muted">
+                  {index + 1} of {items.length}
+                </span>
+                <div className="flex gap-1">
+                  <Button variant="ghost" size="icon" onClick={() => move(-1)} disabled={items.length < 2} aria-label="Previous track">
+                    <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                  <Button variant="ghost" size="icon" onClick={() => move(1)} disabled={items.length < 2} aria-label="Next track">
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                  </Button>
                 </div>
               </div>
-            )}
-          </div>
+
+              <div className="px-4 py-6 sm:px-7 sm:py-7">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fg-subtle">
+                  <ServiceIcon service={sourceService} className="h-3.5 w-3.5" title="" />
+                  <span>From {serviceName(sourceService)}</span>
+                  {selected.playlist_name && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        in <span className="text-fg-muted">{selected.playlist_name}</span>
+                      </span>
+                    </>
+                  )}
+                </p>
+                <h2 className="display mt-3 text-[30px] text-fg sm:text-[40px]">{selected.track_name}</h2>
+                <p className="mt-3 text-[17px] text-fg-muted">
+                  {selected.artist_names || 'Unknown artist'}
+                  {selected.query_album_name && <span className="text-fg-subtle"> · {selected.query_album_name}</span>}
+                </p>
+                {selected.query_isrc && (
+                  <p className="mt-2 font-mono text-[13px] text-fg-subtle">
+                    ISRC <span className="text-fg-muted">{selected.query_isrc}</span>
+                  </p>
+                )}
+
+                {searchFailed ? (
+                  <Callout tone="danger" icon={TriangleAlert} title="The search for this track failed" className="mt-4">
+                    <span className="break-words">{selected.reason.replace(/^The search failed: /, '')}</span>
+                  </Callout>
+                ) : (
+                  <p className="mt-5 font-serif text-lg leading-snug text-fg-muted">
+                    {candidates.length > 0 && 'The closest result is not certain: '}
+                    <span className="text-fg">{selected.reason}.</span>
+                    {candidates.length > 0 && ` Arion only adds on its own at ${threshold}% or higher.`}
+                  </p>
+                )}
+              </div>
+
+              {candidates.length > 0 && (
+                <div className="border-t border-line">
+                  <div className="px-4 pt-5 sm:px-7">
+                    <Eyebrow>Closest on {serviceName(targetService)}</Eyebrow>
+                  </div>
+                  <ol className="mt-1 divide-y divide-line">
+                    {candidates.map((candidate, position) => (
+                      <CandidateRow
+                        key={`${candidate.videoId || candidate.uri || 'candidate'}-${position}`}
+                        number={position + 1}
+                        candidate={candidate}
+                        targetService={targetService}
+                        primary={position === 0}
+                        busy={busyHere && working.key === `candidate-${position}`}
+                        disabled={Boolean(working)}
+                        onUse={() => acceptCandidate(selected, candidate, position)}
+                      />
+                    ))}
+                  </ol>
+                </div>
+              )}
+
+              <div className="space-y-4 border-t border-line bg-surface-2/60 px-4 py-6 sm:px-7">
+                <CustomLink
+                  key={selected.id}
+                  targetService={targetService}
+                  hasCandidates={candidates.length > 0}
+                  disabled={Boolean(working)}
+                  busy={busyHere && working.key === 'custom'}
+                  onSubmit={(payload) => resolve(selected, payload, 'custom', 'Added from the link you pasted.')}
+                />
+                <div className="flex justify-end gap-1.5">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => leaveOut(selected)}
+                    loading={busyHere && working.key === 'leave-out'}
+                    disabled={Boolean(working)}
+                  >
+                    Leave out for good
+                  </Button>
+                  {items.length > 1 && (
+                    <Button variant="ghost" size="sm" onClick={() => move(1)} disabled={Boolean(working)}>
+                      Skip for now
+                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </Card>
+          )}
         </div>
       )}
-    </div>
+    </Page>
   )
+}
+
+export default function MismatchReview({ jobId }) {
+  return jobId ? <ReviewQueue jobId={jobId} /> : <ReviewIndex />
 }
