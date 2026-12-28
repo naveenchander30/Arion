@@ -62,7 +62,7 @@ export default function Dialog({ open, onClose, title, description, children, fo
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-6">
-      <div className="absolute inset-0 animate-fade-in bg-black/60 backdrop-blur-[2px]" onClick={onClose} aria-hidden="true" />
+      <div className="absolute inset-0 animate-fade-in bg-[#12060d]/75" onClick={onClose} aria-hidden="true" />
       <div
         ref={panelRef}
         role="dialog"
@@ -71,18 +71,17 @@ export default function Dialog({ open, onClose, title, description, children, fo
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={cn(
-          'relative flex max-h-[92vh] w-full animate-scale-in flex-col overflow-hidden border border-line bg-surface shadow-pop outline-none',
-          'rounded-t-2xl sm:rounded-2xl',
-          size === 'sm' ? 'sm:max-w-sm' : size === 'lg' ? 'sm:max-w-xl' : 'sm:max-w-md',
+          'relative flex max-h-[92vh] w-full animate-scale-in flex-col overflow-hidden border-[1.5px] border-line-strong bg-canvas outline-none',
+          size === 'sm' ? 'sm:max-w-md' : size === 'lg' ? 'sm:max-w-2xl' : 'sm:max-w-lg',
         )}
       >
-        <div className="flex items-start justify-between gap-4 px-5 pt-5">
+        <div className="flex items-start justify-between gap-4 px-6 pt-6">
           <div className="min-w-0">
-            <h2 id={titleId} className="text-base font-semibold tracking-tight text-fg">
+            <h2 id={titleId} className="display text-2xl text-fg">
               {title}
             </h2>
             {description && (
-              <p id={descriptionId} className="mt-1 text-sm text-fg-muted">
+              <p id={descriptionId} className="mt-2 font-serif text-[17px] leading-snug text-fg-muted">
                 {description}
               </p>
             )}
@@ -91,8 +90,8 @@ export default function Dialog({ open, onClose, title, description, children, fo
             <X className="h-4 w-4" aria-hidden="true" />
           </Button>
         </div>
-        <div className="overflow-y-auto px-5 py-5">{children}</div>
-        {footer && <div className="flex items-center justify-end gap-2 border-t border-line bg-surface-2/50 px-5 py-3.5">{footer}</div>}
+        {children ? <div className="overflow-y-auto px-6 py-6">{children}</div> : <div className="h-6" />}
+        {footer && <div className="flex items-center justify-end gap-2 border-t border-line px-6 py-4">{footer}</div>}
       </div>
     </div>,
     document.body,

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
-const STORAGE_KEY = 'musync_theme'
+const STORAGE_KEY = 'arion_theme'
 const DEFAULT_THEME = 'dark'
 export const THEMES = ['dark', 'light', 'system']
 
@@ -27,7 +27,7 @@ export function resolveTheme(preference) {
 function applyTheme(resolved) {
   document.documentElement.classList.toggle('dark', resolved === 'dark')
   const meta = document.querySelector('meta[name="theme-color"]')
-  if (meta) meta.setAttribute('content', resolved === 'dark' ? '#09090b' : '#fafafa')
+  if (meta) meta.setAttribute('content', resolved === 'dark' ? '#12060d' : '#f8f4f5')
 }
 
 export function ThemeProvider({ children }) {

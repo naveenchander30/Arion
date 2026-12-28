@@ -9,19 +9,16 @@ const YTMUSIC_LIBRARY_URL = 'https://music.youtube.com/library'
 
 function Step({ number, children }) {
   return (
-    <li className="flex gap-3">
-      <span
-        className="tnum mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-3 font-mono text-2xs font-medium text-fg-muted"
-        aria-hidden="true"
-      >
+    <li className="grid grid-cols-[2rem_1fr]">
+      <span className="tnum text-lg font-extrabold leading-6 text-accent" aria-hidden="true">
         {number}
       </span>
-      <span className="text-sm leading-relaxed text-fg-muted">{children}</span>
+      <span className="text-[15px] leading-6 text-fg-muted">{children}</span>
     </li>
   )
 }
 
-/** YouTube Music has no public API, so MuSync borrows the session of a signed-in browser. */
+/** YouTube Music has no public API, so Arion borrows the session of a signed-in browser. */
 export default function ConnectYtmusicDialog({ allowed, onClose, onConnected }) {
   const [headers, setHeaders] = useState('')
   const [error, setError] = useState(null)
@@ -30,9 +27,9 @@ export default function ConnectYtmusicDialog({ allowed, onClose, onConnected }) 
   if (!allowed) {
     return (
       <Dialog open onClose={onClose} title="Connect YouTube Music" footer={<Button onClick={onClose}>Close</Button>}>
-        <p className="text-sm leading-relaxed text-fg-muted">
+        <p className="font-serif text-[17px] leading-relaxed text-fg-muted">
           This server does not accept YouTube Music sign-ins, because they give whoever runs it full access to your Google
-          account. Run your own copy of MuSync to use it.
+          account. Run your own copy of Arion to use it.
         </p>
       </Dialog>
     )
@@ -61,7 +58,7 @@ export default function ConnectYtmusicDialog({ allowed, onClose, onConnected }) 
       onClose={onClose}
       size="lg"
       title="Connect YouTube Music"
-      description="YouTube Music has no public API, so MuSync uses the session of your signed-in browser."
+      description="YouTube Music has no public API, so Arion uses the session of your signed-in browser."
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={saving}>
@@ -74,7 +71,7 @@ export default function ConnectYtmusicDialog({ allowed, onClose, onConnected }) 
       }
     >
       <form id="connect-ytmusic" onSubmit={submit} noValidate className="space-y-5">
-        <ol className="space-y-2.5">
+        <ol className="space-y-3">
           <Step number={1}>
             <a
               href={YTMUSIC_LIBRARY_URL}
@@ -99,7 +96,7 @@ export default function ConnectYtmusicDialog({ allowed, onClose, onConnected }) 
         </ol>
 
         <Callout tone="warning" icon={ShieldAlert}>
-          These headers give full access to your Google account. Only paste them into a MuSync server you run yourself.
+          These headers give full access to your Google account. Only paste them into an Arion server you run yourself.
         </Callout>
 
         <Field

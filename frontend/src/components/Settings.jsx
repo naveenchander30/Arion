@@ -16,10 +16,10 @@ const SPOTIFY_DASHBOARD_URL = 'https://developer.spotify.com/dashboard'
 
 function Section({ title, description, children }) {
   return (
-    <section className="grid gap-x-10 gap-y-4 py-8 first:pt-0 md:grid-cols-[240px_minmax(0,1fr)]">
+    <section className="grid gap-x-14 gap-y-5 py-10 md:grid-cols-[300px_minmax(0,1fr)]">
       <div>
-        <h2 className="text-[15px] font-semibold tracking-tight text-fg">{title}</h2>
-        {description && <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">{description}</p>}
+        <h2 className="text-2xl font-extrabold tracking-[-0.025em] text-fg">{title}</h2>
+        {description && <p className="mt-2 font-serif text-[17px] leading-snug text-fg-muted">{description}</p>}
       </div>
       <div className="min-w-0">{children}</div>
     </section>
@@ -53,14 +53,14 @@ function Connections() {
         {SERVICE_IDS.map((service) => {
           const connected = connections[service]
           return (
-            <div key={service} className="flex items-center gap-3.5 px-4 py-3.5">
+            <div key={service} className="flex items-center flex-wrap gap-x-4 gap-y-3 px-4 py-4 sm:px-5">
               <ServiceIcon service={service} className="h-8 w-8" title="" />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-fg">{serviceName(service)}</p>
+              <div className="min-w-0 flex-1 basis-40">
+                <p className="text-[17px] font-bold text-fg">{serviceName(service)}</p>
                 {!connectionsLoaded ? (
                   <Skeleton className="mt-1.5 h-3 w-20" />
                 ) : (
-                  <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-fg-muted">
+                  <p className="mt-0.5 flex items-center gap-1.5 text-[15px] text-fg-muted">
                     <Dot tone={connected ? 'success' : 'neutral'} />
                     <span className="truncate">
                       {connected ? (accounts[service] ? `Connected as ${accounts[service]}` : 'Connected') : 'Not connected'}
@@ -99,7 +99,7 @@ function Connections() {
         onConfirm={disconnect}
         busy={busy}
         title={leaving ? `Disconnect ${serviceName(leaving)}?` : 'Disconnect?'}
-        description="MuSync deletes the saved sign-in, and schedules that use it stop working. Your playlists and sync history stay."
+        description="Arion deletes the saved sign-in, and schedules that use it stop working. Your playlists and sync history stay."
         confirmLabel="Disconnect"
       />
     </>
@@ -125,9 +125,9 @@ function CopyField({ label, value, hint }) {
 
   return (
     <div>
-      <p className="mb-1.5 text-[13px] font-medium text-fg">{label}</p>
+      <p className="mb-1.5 text-sm font-bold text-fg">{label}</p>
       <div className="flex items-start gap-2">
-        <code className="min-h-9 min-w-0 flex-1 select-all break-all rounded-lg border border-line bg-surface-2/60 px-3 py-2 font-mono text-[13px] leading-5 text-fg">
+        <code className="min-h-10 min-w-0 flex-1 select-all break-all border-[1.5px] border-line-strong bg-surface-2 px-3 py-2 font-mono text-[13px] leading-[21px] text-fg">
           {value}
         </code>
         <Button variant="secondary" onClick={copy} aria-label={`Copy ${label.toLowerCase()}`}>
@@ -135,7 +135,7 @@ function CopyField({ label, value, hint }) {
           {copied ? 'Copied' : 'Copy'}
         </Button>
       </div>
-      {hint && <p className="mt-1.5 text-[13px] text-fg-subtle">{hint}</p>}
+      {hint && <p className="mt-1.5 text-sm text-fg-subtle">{hint}</p>}
     </div>
   )
 }
@@ -200,7 +200,7 @@ function SpotifyKeys() {
       await endpoints.settings.saveSpotify({ spotify_client_id: '', spotify_client_secret: '' })
       await load()
       setConfirmRemove(false)
-      toast.success('Spotify app removed', "MuSync is back on the server's default keys.")
+      toast.success('Spotify app removed', "Arion is back on the server's default keys.")
     } catch (error) {
       toast.error('Could not remove your Spotify app', errorMessage(error))
     } finally {
@@ -237,8 +237,8 @@ function SpotifyKeys() {
 
   return (
     <>
-      <Card className="p-4 sm:p-5">
-        <div className="mb-5 flex items-center gap-2 text-[13px]">
+      <Card className="p-4 sm:p-6">
+        <div className="mb-5 flex items-center gap-2 text-[15px]">
           <Dot tone={usingOwn ? 'success' : 'neutral'} />
           <span className="text-fg-muted">{usingOwn ? 'Using your own Spotify app.' : "Using the server's default Spotify app."}</span>
         </div>
@@ -307,7 +307,7 @@ function SpotifyKeys() {
         onConfirm={remove}
         busy={removing}
         title="Remove your Spotify app?"
-        description="MuSync goes back to the server's default keys. You will need to reconnect Spotify."
+        description="Arion goes back to the server's default keys. You will need to reconnect Spotify."
         confirmLabel="Remove"
       />
     </>
@@ -323,8 +323,8 @@ const THEME_OPTIONS = [
 function Fact({ label, children }) {
   return (
     <div className="flex items-baseline justify-between gap-6 px-4 py-3">
-      <dt className="shrink-0 text-[13px] text-fg-muted">{label}</dt>
-      <dd className="min-w-0 truncate text-right text-[13px] text-fg">{children}</dd>
+      <dt className="shrink-0 text-[15px] text-fg-muted">{label}</dt>
+      <dd className="min-w-0 truncate text-right text-[15px] text-fg">{children}</dd>
     </div>
   )
 }
@@ -333,18 +333,18 @@ export default function Settings({ username, canLogOut = false, onLogout }) {
   const { theme, setTheme } = useTheme()
 
   return (
-    <Page title="Settings" width="max-w-[880px]">
-      <div className="divide-y divide-line">
+    <Page title="Settings" width="max-w-[1080px]">
+      <div className="divide-y-[1.5px] divide-fg border-t-[1.5px] border-fg">
         <Section
           title="Connections"
-          description="Sign-ins are stored encrypted on this server. MuSync never sees your passwords."
+          description="Sign-ins are stored encrypted on this server. Arion never sees your passwords."
         >
           <Connections />
         </Section>
 
         <Section
           title="Spotify app"
-          description="Spotify limits each developer app to a handful of invited users, so MuSync can use an app that you own. Create one in the Spotify dashboard, then paste its keys here."
+          description="Spotify limits each developer app to a handful of invited users, so Arion can use an app that you own. Create one in the Spotify dashboard, then paste its keys here."
         >
           <SpotifyKeys />
         </Section>
@@ -356,10 +356,10 @@ export default function Settings({ username, canLogOut = false, onLogout }) {
         <Section title="Account">
           <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
             {IS_DEMO ? (
-              <p className="text-[13px] text-fg-muted">You are exploring the demo. Nothing here is saved to a server.</p>
+              <p className="text-[15px] text-fg-muted">You are exploring the demo. Nothing here is saved to a server.</p>
             ) : canLogOut ? (
               <>
-                <p className="min-w-0 truncate text-[13px] text-fg-muted">
+                <p className="min-w-0 truncate text-[15px] text-fg-muted">
                   Signed in as <span className="font-medium text-fg">{username || 'your account'}</span>
                 </p>
                 <Button variant="secondary" size="sm" onClick={onLogout}>
@@ -368,7 +368,7 @@ export default function Settings({ username, canLogOut = false, onLogout }) {
                 </Button>
               </>
             ) : (
-              <p className="text-[13px] text-fg-muted">Self-hosted, single user. There is no account to sign in to.</p>
+              <p className="text-[15px] text-fg-muted">Self-hosted, single user. There is no account to sign in to.</p>
             )}
           </Card>
         </Section>

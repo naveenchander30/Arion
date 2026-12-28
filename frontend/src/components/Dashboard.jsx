@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react'
-import { ArrowRight, Check, ChevronDown, History, Plus, Unplug } from 'lucide-react'
+import { ArrowRight, Check, ChevronDown, Plus, Unplug } from 'lucide-react'
 import { endpoints, errorMessage } from '../api'
 import { isActive, summarizeJobs, useAppData, waitingForReview } from '../lib/appData'
 import { cn } from '../lib/cn'
@@ -12,29 +12,30 @@ import { useNow } from '../lib/useNow'
 import { Direction, ServiceIcon } from './brand'
 import { Page, SectionHeading } from './layout'
 import LiveSyncCard from './LiveSyncCard'
+import SongMarks from './SongMarks'
 import Button from './ui/Button'
-import { Badge, Callout, Card, Segmented, Skeleton, StatusBadge } from './ui/primitives'
+import { Callout, Card, Rows, Segmented, Skeleton, StatusBadge } from './ui/primitives'
 
 const INITIAL_ROWS = 8
 
 function SetupStep({ number, done, title, description, action }) {
   return (
-    <li className="flex flex-wrap items-center gap-x-3.5 gap-y-3 px-5 py-4">
+    <li className="flex flex-wrap items-center gap-x-3.5 gap-y-3 px-5 py-5 sm:px-7">
       <span
         className={cn(
-          'tnum flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-semibold',
-          done ? 'border-success/30 bg-success/15 text-success' : 'border-line-strong text-fg-subtle',
+          'tnum flex h-9 w-9 shrink-0 items-center justify-center border-[1.5px] text-base font-extrabold',
+          done ? 'border-success text-success' : 'border-line-strong text-fg',
         )}
         aria-hidden="true"
       >
-        {done ? <Check className="h-3.5 w-3.5" /> : number}
+        {done ? <Check className="h-5 w-5" /> : number}
       </span>
       <div className="min-w-0 flex-1 basis-48">
-        <p className={cn('text-sm font-medium', done ? 'text-fg-muted' : 'text-fg')}>
+        <p className={cn('text-[17px] font-bold', done ? 'text-fg-muted' : 'text-fg')}>
           {title}
           <span className="sr-only">{done ? ' (done)' : ' (to do)'}</span>
         </p>
-        <p className="mt-0.5 text-[13px] text-fg-subtle">{description}</p>
+        <p className="mt-0.5 text-[15px] text-fg-subtle">{description}</p>
       </div>
       {action}
     </li>
@@ -48,14 +49,14 @@ function SetupChecklist({ connections, onConnect, pending }) {
 
   return (
     <Card as="section" aria-labelledby="setup-title" className="overflow-hidden">
-      <div className="flex items-baseline justify-between gap-4 border-b border-line px-5 py-4">
+      <div className="flex items-baseline justify-between gap-4 border-b border-line px-5 py-6 sm:px-7">
         <div>
-          <h2 id="setup-title" className="text-[15px] font-semibold tracking-tight text-fg">
+          <h2 id="setup-title" className="display text-3xl text-fg">
             Get set up
           </h2>
-          <p className="mt-0.5 text-[13px] text-fg-muted">Three steps and your playlists start moving.</p>
+          <p className="mt-2 font-serif text-lg text-fg-muted">Three steps and your playlists start moving.</p>
         </div>
-        <span className="tnum shrink-0 text-[13px] text-fg-subtle">{done} of 3 done</span>
+        <span className="tnum shrink-0 font-serif text-base italic text-fg-subtle">{done} of 3 done</span>
       </div>
       <ol className="divide-y divide-line">
         {SERVICE_IDS.map((service, index) => (
@@ -68,7 +69,7 @@ function SetupChecklist({ connections, onConnect, pending }) {
               connections[service]
                 ? 'Connected.'
                 : service === 'spotify'
-                  ? 'Sign in with Spotify so MuSync can read and add to your playlists.'
+                  ? 'Sign in with Spotify so Arion can read and add to your playlists.'
                   : 'Hand over the session of a browser that is signed in. Takes about a minute.'
             }
             action={
@@ -90,7 +91,7 @@ function SetupChecklist({ connections, onConnect, pending }) {
           }
           action={
             bothConnected ? (
-              <Button variant="primary" size="sm" href={hrefFor('/sync')}>
+              <Button variant="primary" href={hrefFor('/sync')}>
                 Start a sync
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
@@ -102,19 +103,43 @@ function SetupChecklist({ connections, onConnect, pending }) {
   )
 }
 
-/**
- * A headline number. On phones it lies flat to save height: label and note on
- * the left, the number on the right across both rows. From `sm` up it stacks.
- */
-function StatTile({ label, value, children }) {
+/** What the recent syncs add up to, as a statement. */
+function Totals({ totals, completed, failures }) {
+  const { added, toReview, syncs } = totals
   return (
-    <Card className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-5 py-4 sm:block sm:p-5">
-      <p className="text-[13px] text-fg-muted">{label}</p>
-      <p className="col-start-2 row-span-2 row-start-1 text-[28px] font-semibold leading-none tracking-tight text-fg sm:mt-2">
-        {value}
+    <section aria-label="Totals">
+      <p className="display text-[40px] text-fg sm:text-[56px] lg:text-[68px]">
+        <span className="block">
+          <span>{formatCount(added)}</span> {added === 1 ? 'song' : 'songs'} carried across.
+        </span>{' '}
+        {toReview > 0 && (
+          <span className="block text-accent">
+            <span>{formatCount(toReview)}</span> {toReview === 1 ? 'needs' : 'need'} you.
+          </span>
+        )}
       </p>
-      <div className="mt-1 text-[13px] text-fg-subtle sm:mt-3">{children}</div>
-    </Card>
+      <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 font-serif text-lg text-fg-muted">
+        <span>
+          {formatCount(syncs)} {syncs === 1 ? 'sync' : 'syncs'}: <span>
+            {completed} completed
+            {failures > 0 && ` · ${failures} failed`}
+          </span>
+        </span>
+        {toReview > 0 ? (
+          <Link to="/review" className="inline-flex items-center gap-1.5 font-sans text-base font-bold text-fg underline decoration-accent decoration-2 underline-offset-[6px] hover:text-accent">
+            Review them
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        ) : (
+          <span>Nothing needs your attention</span>
+        )}
+        <Button variant="primary" size="lg" href={hrefFor('/sync')} className="font-sans max-sm:mt-3 sm:ml-auto">
+          <Plus className="h-5 w-5" aria-hidden="true" />
+          New sync
+        </Button>
+      </div>
+      {syncs >= 50 && <p className="mt-2 font-serif text-base italic text-fg-subtle">Totals cover your 50 most recent syncs.</p>}
+    </section>
   )
 }
 
@@ -144,15 +169,11 @@ function JobRow({ job, now }) {
   }
 
   return (
-    <li className="border-t border-line first:border-t-0">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-5 py-3.5">
-        <div className="w-[104px] shrink-0">
-          <StatusBadge status={job.status} />
-        </div>
-
-        <div className="min-w-0 flex-1 basis-56">
-          <Direction source={job.source_service} target={job.target_service} className="text-sm font-medium text-fg" />
-          <p className="mt-0.5 truncate text-[13px] text-fg-subtle">
+    <li>
+      <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-x-6 gap-y-3 py-5 sm:grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[290px_minmax(0,1fr)_minmax(210px,auto)] lg:gap-x-10">
+        <div className="min-w-0">
+          <Direction source={job.source_service} target={job.target_service} className="max-w-full text-[17px] font-bold text-fg" />
+          <p className="mt-1 text-sm text-fg-subtle">
             {job.dry_run ? 'Preview' : job.job_type === 'scheduled_sync' ? 'Scheduled' : 'Manual'}
             {started && (
               <>
@@ -166,44 +187,54 @@ function JobRow({ job, now }) {
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2.5">
-          {active ? (
-            <span className="tnum font-mono text-[13px] text-fg-muted">{job.progress_percentage || 0}%</span>
-          ) : job.status === 'success' && !job.dry_run && !job.added_tracks && !toReview && job.already_there > 0 ? (
-            <span className="text-[13px] text-fg-muted">Already up to date</span>
-          ) : (
-            <span className="tnum text-[13px] text-fg-muted">
-              <span className="font-medium text-fg">{formatCount(job.added_tracks)}</span> {job.dry_run ? 'to add' : 'added'}
-            </span>
-          )}
-          {toReview > 0 && (
-            <Link to={`/review/${job.id}`} className="rounded-full transition-opacity hover:opacity-80">
-              <Badge tone="warning">
-                <span className="tnum">{formatCount(toReview)}</span> to review
-              </Badge>
-            </Link>
-          )}
-          {failed && (
-            <button
-              type="button"
-              onClick={toggle}
-              aria-expanded={open}
-              aria-controls={panelId}
-              className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[13px] font-medium text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
-            >
-              Why?
-              <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-180')} aria-hidden="true" />
-            </button>
-          )}
+        <SongMarks
+          added={job.added_tracks || 0}
+          toReview={job.failed_tracks || 0}
+          className="sm:order-last sm:col-span-2 lg:order-none lg:col-span-1"
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5 sm:flex-col sm:items-end">
+          <StatusBadge status={job.status} />
+          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-[15px]">
+            {active ? (
+              <span className="tnum font-bold text-fg">{job.progress_percentage || 0}%</span>
+            ) : job.status === 'success' && !job.dry_run && !job.added_tracks && !toReview && job.already_there > 0 ? (
+              <span className="text-fg-muted">Already up to date</span>
+            ) : (
+              <span className="tnum text-fg-muted">
+                <span className="font-bold text-fg">{formatCount(job.added_tracks)}</span> {job.dry_run ? 'to add' : 'added'}
+              </span>
+            )}
+            {toReview > 0 && (
+              <Link
+                to={`/review/${job.id}`}
+                className="tnum whitespace-nowrap font-bold text-fg underline decoration-accent decoration-2 underline-offset-[5px] hover:text-accent"
+              >
+                {formatCount(toReview)} to review
+              </Link>
+            )}
+            {failed && (
+              <button
+                type="button"
+                onClick={toggle}
+                aria-expanded={open}
+                aria-controls={panelId}
+                className="inline-flex items-center gap-1 font-bold text-fg underline decoration-danger decoration-2 underline-offset-[5px] hover:text-danger"
+              >
+                Why?
+                <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
       {failed && open && (
-        <div id={panelId} className="px-5 pb-4">
+        <div id={panelId} className="pb-5">
           {detail?.loading ? (
             <Skeleton className="h-11 w-full" />
           ) : (
-            <p className="break-words rounded-lg border border-danger/20 bg-danger/10 px-3 py-2.5 font-mono text-[13px] leading-relaxed text-fg">
+            <p className="break-words border-l-4 border-danger bg-danger/10 px-4 py-3 font-mono text-sm leading-relaxed text-fg">
               {detail?.message}
             </p>
           )}
@@ -216,25 +247,36 @@ function JobRow({ job, now }) {
 function LoadingState() {
   return (
     <div aria-busy="true" aria-label="Loading your syncs">
-      <div className="grid gap-4 sm:grid-cols-3">
-        {[0, 1, 2].map((key) => (
-          <Card key={key} className="p-5">
-            <Skeleton className="h-3.5 w-24" />
-            <Skeleton className="mt-3 h-7 w-16" />
-            <Skeleton className="mt-4 h-3.5 w-32" />
-          </Card>
-        ))}
-      </div>
-      <Card className="mt-8 divide-y divide-line">
+      <Skeleton className="h-14 w-full max-w-2xl" />
+      <Skeleton className="mt-3 h-14 w-64" />
+      <Rows as="div" className="mt-16">
         {[0, 1, 2, 3].map((key) => (
-          <div key={key} className="flex items-center gap-4 px-5 py-4">
-            <Skeleton className="h-5 w-20 rounded-full" />
-            <Skeleton className="h-4 w-48" />
-            <Skeleton className="ml-auto h-4 w-20" />
+          <div key={key} className="flex items-center gap-10 py-6">
+            <Skeleton className="h-10 w-56" />
+            <Skeleton className="hidden h-8 flex-1 sm:block" />
+            <Skeleton className="ml-auto h-8 w-28" />
           </div>
         ))}
-      </Card>
+      </Rows>
     </div>
+  )
+}
+
+/** What the marks in the history mean. */
+function Legend() {
+  return (
+    <p className="mt-4 hidden flex-wrap gap-x-7 gap-y-1 font-serif text-base italic text-fg-subtle sm:flex" aria-hidden="true">
+      {[
+        ['h-3 bg-fg', 'Added'],
+        ['h-4 bg-accent', 'Waiting for you'],
+      ].map(([look, label]) => (
+        <span key={label} className="inline-flex items-baseline gap-2">
+          <span className={cn('w-[3px]', look)} />
+          {label}
+        </span>
+      ))}
+      <span className="ml-auto">One mark per song; in a long sync, one per few songs</span>
+    </p>
   )
 }
 
@@ -282,20 +324,13 @@ export default function Dashboard() {
   return (
     <Page
       title="Overview"
+      quiet
       description={description}
-      actions={
-        !firstRun && (
-          <Button variant="primary" href={hrefFor('/sync')}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            New sync
-          </Button>
-        )
-      }
     >
       {!loaded ? (
         <LoadingState />
       ) : (
-        <div className="space-y-8">
+        <div className="space-y-14">
           {firstRun && <SetupChecklist connections={connections} onConnect={connect} pending={pending} />}
 
           {!firstRun &&
@@ -319,30 +354,7 @@ export default function Dashboard() {
 
           {jobs.length > 0 && (
             <>
-              <section aria-label="Totals">
-                <div className="grid gap-3 sm:grid-cols-3 sm:gap-4">
-                  <StatTile label="Tracks added" value={formatCount(totals.added)}>
-                    {totals.added > 0 ? 'Across your recent syncs' : 'Nothing added yet'}
-                  </StatTile>
-                  <StatTile label="Waiting for review" value={formatCount(totals.toReview)}>
-                    {totals.toReview > 0 ? (
-                      <Link to="/review" className="inline-flex items-center gap-1 font-medium text-accent underline-offset-4 hover:underline">
-                        Review them
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </Link>
-                    ) : (
-                      'Nothing needs your attention'
-                    )}
-                  </StatTile>
-                  <StatTile label="Syncs run" value={formatCount(totals.syncs)}>
-                    {completed} completed
-                    {failures > 0 && ` · ${failures} failed`}
-                  </StatTile>
-                </div>
-                {jobs.length >= 50 && (
-                  <p className="mt-2.5 text-xs text-fg-subtle">Totals cover your 50 most recent syncs.</p>
-                )}
-              </section>
+              <Totals totals={totals} completed={completed} failures={failures} />
 
               <section aria-labelledby="history-title">
                 <SectionHeading
@@ -365,27 +377,21 @@ export default function Dashboard() {
                     />
                   }
                 />
-                <Card className="overflow-hidden">
-                  {rows.length > 0 ? (
-                    <ul>
-                      {rows.map((job) => (
-                        <JobRow key={job.id} job={job} now={now} />
-                      ))}
-                    </ul>
-                  ) : (
-                    <div className="flex flex-col items-center px-6 py-10 text-center">
-                      <History className="h-5 w-5 text-fg-subtle" aria-hidden="true" />
-                      <p className="mt-3 text-sm text-fg-muted">No syncs match this filter.</p>
-                    </div>
-                  )}
-                  {visible.length > INITIAL_ROWS && (
-                    <div className="border-t border-line px-3 py-2">
-                      <Button variant="ghost" size="sm" className="w-full" onClick={() => setExpanded((value) => !value)}>
-                        {expanded ? 'Show fewer' : `Show all ${visible.length}`}
-                      </Button>
-                    </div>
-                  )}
-                </Card>
+                {rows.length > 0 ? (
+                  <Rows>
+                    {rows.map((job) => (
+                      <JobRow key={job.id} job={job} now={now} />
+                    ))}
+                  </Rows>
+                ) : (
+                  <p className="border-y-[1.5px] border-fg py-10 font-serif text-lg text-fg-muted">No syncs match this filter.</p>
+                )}
+                {rows.length > 0 && <Legend />}
+                {visible.length > INITIAL_ROWS && (
+                  <Button variant="secondary" className="mt-6" onClick={() => setExpanded((value) => !value)}>
+                    {expanded ? 'Show fewer' : `Show all ${visible.length}`}
+                  </Button>
+                )}
               </section>
             </>
           )}

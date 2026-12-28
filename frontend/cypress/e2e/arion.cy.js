@@ -70,9 +70,8 @@ function stubServer({ connections = { spotify: true, ytmusic: true }, jobs = [],
   }).as('spotifyKeys')
 }
 
-const sidebar = () => cy.get('aside')
-/** The sidebar's screen links. Scoped to the nav so that "Sync" does not match the "MuSync" logo link. */
-const sidebarNav = () => cy.get('aside nav[aria-label="Main"]')
+const topBar = () => cy.get('header').first()
+const topNav = () => cy.get('header nav[aria-label="Main"]')
 const pageTitle = (text) => cy.contains('main h1', text)
 
 describe('First run', () => {
@@ -87,7 +86,7 @@ describe('First run', () => {
     cy.contains('li', 'Connect Spotify').contains('button', 'Connect').should('be.visible')
     cy.contains('li', 'Connect YouTube Music').contains('button', 'Connect').should('be.visible')
     cy.contains('Available once both services are connected.')
-    sidebar().contains('button', 'Connect')
+    topBar().contains('button', 'Connect')
   })
 
   it('confirms the connection when the user comes back from the provider', () => {
@@ -120,7 +119,7 @@ describe('Overview', () => {
       cy.contains('1 completed · 1 failed')
     })
     cy.contains('Last successful sync started 6h ago.')
-    sidebar().contains('a', 'Review').should('contain', '2')
+    topBar().contains('a', 'Review').should('contain', '2')
   })
 
   it('filters the history and explains a failure on demand', () => {
@@ -210,7 +209,7 @@ describe('Review', () => {
 
     cy.get('[role="group"][aria-label="Review queue, 2 tracks left"]').should('be.visible')
     cy.contains('h2', 'Paper Planets (Live at Red Rocks)')
-    cy.contains('MuSync only adds on its own at 86% or higher.')
+    cy.contains('Arion only adds on its own at 86% or higher.')
     cy.contains('li', 'Red Rocks Sessions').should('contain', '64 s longer')
 
     cy.contains('li', 'Red Rocks Sessions').contains('button', 'Use this').click()
@@ -356,17 +355,17 @@ describe('Connections', () => {
 })
 
 describe('Navigation and failure states', () => {
-  it('moves between screens from the sidebar and with the back button', () => {
+  it('moves between screens from the top bar and with the back button', () => {
     stubServer({ jobs: [NIGHTLY] })
     cy.visit('/')
     pageTitle('Overview')
 
-    sidebarNav().contains('a', 'Schedules').click()
+    topNav().contains('a', 'Schedules').click()
     pageTitle('Schedules')
     cy.location('hash').should('eq', '#/schedules')
-    sidebarNav().contains('a', 'Schedules').should('have.attr', 'aria-current', 'page')
+    topNav().contains('a', 'Schedules').should('have.attr', 'aria-current', 'page')
 
-    sidebar().contains('a', 'Settings').click()
+    topBar().contains('a', 'Settings').click()
     pageTitle('Settings')
     cy.go('back')
     pageTitle('Schedules')
@@ -380,24 +379,24 @@ describe('Navigation and failure states', () => {
   it('says when the server cannot be reached', () => {
     cy.intercept('**/api/**', { forceNetworkError: true })
     cy.visit('/')
-    cy.contains('[role="alert"]', "Can't reach the MuSync server").should('be.visible')
+    cy.contains('[role="alert"]', "Can't reach the Arion server").should('be.visible')
   })
 
   it('asks for sign-in when the server requires it', () => {
     cy.intercept('**/api/**', { statusCode: 401, body: { error: 'Authentication token is missing' } })
     cy.visit('/')
-    cy.contains('h1', 'Sign in to MuSync').should('be.visible')
+    cy.contains('h1', 'Sign in to Arion').should('be.visible')
     cy.contains('button', 'Sign in').click()
     cy.contains('Enter your username.')
   })
 
-  it('fits a phone: tab bar instead of sidebar', () => {
+  it('fits a phone: tab bar instead of top bar', () => {
     stubServer({ jobs: [NIGHTLY] })
     cy.viewport(390, 844)
     cy.visit('/')
     pageTitle('Overview')
 
-    sidebar().should('not.be.visible')
+    topBar().should('not.be.visible')
     cy.get('nav[aria-label="Main"]').filter(':visible').contains('a', 'Sync').click()
     pageTitle('Sync')
     cy.document().then((doc) => {
@@ -408,7 +407,7 @@ describe('Navigation and failure states', () => {
 
 describe('Demo mode', () => {
   it('previews a sync, and cancels one', () => {
-    cy.visit('/#/sync', { onBeforeLoad: (win) => win.sessionStorage.setItem('musync_demo', '1') })
+    cy.visit('/#/sync', { onBeforeLoad: (win) => win.sessionStorage.setItem('arion_demo', '1') })
     cy.contains('button', 'Preview').click()
     cy.get('section[aria-label="Preview result"]', { timeout: 60000 }).within(() => {
       cy.contains('Nothing has been changed.')
@@ -429,7 +428,7 @@ describe('Demo mode', () => {
     })
     cy.visit('/', {
       onBeforeLoad(win) {
-        win.sessionStorage.setItem('musync_demo', '1')
+        win.sessionStorage.setItem('arion_demo', '1')
       },
     })
 
@@ -437,7 +436,7 @@ describe('Demo mode', () => {
     pageTitle('Overview')
     cy.contains('Recent syncs')
 
-    sidebarNav().contains('a', 'Sync').click()
+    topNav().contains('a', 'Sync').click()
     pageTitle('Sync')
     cy.contains('button', 'Start sync').click()
     cy.get('section[aria-label="Sync in progress"]').should('be.visible')

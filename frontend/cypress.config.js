@@ -13,7 +13,7 @@ export default defineConfig({
     // requests that are in flight when the machine's network changes (Wi-Fi, VPN, containers
     // starting), which has nothing to do with the app. The run output lists every retried attempt.
     retries: { runMode: 2, openMode: 0 },
-    // Wide enough for the desktop layout (sidebar and two-pane review).
+    // Wide enough for the desktop layout (top bar links and two-pane review).
     viewportWidth: 1280,
     viewportHeight: 800,
   },

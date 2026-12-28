@@ -74,7 +74,7 @@ describe('Sync', () => {
     expect(alert).toHaveTextContent('The sync did not start')
     expect(alert).toHaveTextContent('Spotify is not connected')
     expect(startButton()).toBeEnabled()
-    expect(sessionStorage.getItem('musync_started_job')).toBeNull()
+    expect(sessionStorage.getItem('arion_started_job')).toBeNull()
   })
 
   it('shows the sync that is already running when the server refuses a second one', async () => {
@@ -127,7 +127,7 @@ describe('Sync', () => {
 
   it('cancels a running sync and says what stays', async () => {
     const live = makeJob({ id: 'live', status: 'running', added_tracks: 3, startedAgo: MINUTE })
-    sessionStorage.setItem('musync_started_job', 'live')
+    sessionStorage.setItem('arion_started_job', 'live')
     serve({ jobs: [live] })
     endpoints.jobs.cancel.mockImplementation(async () => {
       serve({ jobs: [{ ...live, status: 'cancelled' }] })
@@ -173,12 +173,12 @@ describe('Sync', () => {
 
     await user.click(within(result).getByRole('button', { name: 'Done' }))
     expect(screen.queryByRole('region', { name: 'Sync result' })).not.toBeInTheDocument()
-    expect(sessionStorage.getItem('musync_started_job')).toBeNull()
+    expect(sessionStorage.getItem('arion_started_job')).toBeNull()
   })
 
   it('still shows the outcome after the user left the page and came back', async () => {
     const failed = makeJob({ id: 'job-old', status: 'failed', added_tracks: 3 })
-    sessionStorage.setItem('musync_started_job', 'job-old')
+    sessionStorage.setItem('arion_started_job', 'job-old')
     serve({ jobs: [failed], details: { 'job-old': { ...failed, error_message: 'Spotify API error: 401 Unauthorized' } } })
     renderWithProviders(<SyncPanel />)
 

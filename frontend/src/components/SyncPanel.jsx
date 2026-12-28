@@ -12,33 +12,29 @@ import { Page } from './layout'
 import LiveSyncCard from './LiveSyncCard'
 import { PreviewResult, SyncResult } from './SyncResult'
 import Button from './ui/Button'
-import { Callout, Card, Dot, Eyebrow, Skeleton } from './ui/primitives'
+import { Callout, Card, Dot, Eyebrow, Rows, Skeleton } from './ui/primitives'
 import { useToast } from './ui/Toast'
 
-function ServiceSlot({ role, service, account, connected, loaded, onConnect, pending }) {
+/** One shore: a service, who is signed in there, and a way in when nobody is. */
+function Shore({ role, service, account, connected, loaded, onConnect, pending }) {
   return (
-    <div className="min-w-0 flex-1 rounded-xl border border-line bg-surface-2/50 p-4">
+    <div className="flex min-w-0 flex-1 flex-col items-start p-5 sm:p-7 md:[&+&]:pl-14">
       <Eyebrow>{role}</Eyebrow>
-      <div className="mt-3 flex items-center gap-3">
-        <ServiceIcon service={service} className="h-9 w-9" title="" />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-semibold tracking-tight text-fg">{serviceName(service)}</p>
-          {!loaded ? (
-            <Skeleton className="mt-1.5 h-3 w-20" />
-          ) : connected ? (
-            <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] text-fg-muted">
-              <Dot tone="success" />
-              <span className="truncate">{account || 'Connected'}</span>
-            </p>
-          ) : (
-            <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-warning">
-              <Dot tone="warning" />
-              Not connected
-            </p>
-          )}
-        </div>
+      <p className="display mt-3 flex items-center gap-3 text-[32px] text-fg lg:text-[44px]">
+        <ServiceIcon service={service} className="h-8 w-8 lg:h-10 lg:w-10" title="" />
+        {serviceName(service)}
+      </p>
+      <div className="mt-4 flex min-h-9 max-w-full items-center gap-4">
+        {!loaded ? (
+          <Skeleton className="h-4 w-28" />
+        ) : (
+          <p className="flex min-w-0 items-center gap-2 text-[15px] text-fg-muted">
+            <Dot tone={connected ? 'success' : 'accent'} />
+            <span className="truncate">{connected ? account || 'Connected' : 'Not connected'}</span>
+          </p>
+        )}
         {loaded && !connected && (
-          <Button variant="secondary" size="sm" onClick={() => onConnect(service)} loading={pending === service}>
+          <Button variant="accent" size="sm" onClick={() => onConnect(service)} loading={pending === service}>
             Connect
           </Button>
         )}
@@ -49,19 +45,16 @@ function ServiceSlot({ role, service, account, connected, loaded, onConnect, pen
 
 function Step({ number, children }) {
   return (
-    <li className="flex gap-3.5">
-      <span
-        className="tnum mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-3 font-mono text-2xs font-medium text-fg-muted"
-        aria-hidden="true"
-      >
+    <li className="grid grid-cols-[2.5rem_1fr] py-4">
+      <span className="tnum text-xl font-extrabold leading-7 text-accent" aria-hidden="true">
         {number}
       </span>
-      <span className="text-sm leading-relaxed text-fg-muted">{children}</span>
+      <span className="font-serif text-lg leading-7 text-fg-muted">{children}</span>
     </li>
   )
 }
 
-const STARTED_KEY = 'musync_started_job'
+const STARTED_KEY = 'arion_started_job'
 
 function readStartedJob() {
   try {
@@ -161,8 +154,8 @@ export default function SyncPanel() {
   )
 
   return (
-    <Page title="Sync" description="Copy every playlist from one library to the other." width="max-w-[760px]">
-      <div className="space-y-6">
+    <Page title="Sync" description="Copy every playlist from one library to the other." width="max-w-[1000px]">
+      <div className="space-y-8">
         {result &&
           !busy &&
           (result.dry_run && result.status === 'success' ? (
@@ -195,51 +188,85 @@ export default function SyncPanel() {
 
         {busy ? (
           !stalled && (
-            <p className="text-center text-[13px] text-fg-subtle">
+            <p className="font-serif text-lg italic text-fg-subtle">
               It keeps running if you leave this page.{' '}
               {activeJob.dry_run ? 'A preview changes nothing.' : 'Cancelling keeps what it already added.'}
             </p>
           )
         ) : (
           <>
-            <Card as="section" aria-label="Direction" className="p-4 sm:p-5">
-              <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
-                <ServiceSlot
-                  role="From"
-                  service={source}
-                  account={accounts[source]}
-                  connected={connections[source]}
-                  loaded={connectionsLoaded}
-                  onConnect={connect}
-                  pending={pending}
+            <Card as="section" aria-label="Direction" className="relative flex flex-col divide-y-[1.5px] divide-line-strong md:flex-row md:divide-x-[1.5px] md:divide-y-0">
+              <Shore
+                role="From"
+                service={source}
+                account={accounts[source]}
+                connected={connections[source]}
+                loaded={connectionsLoaded}
+                onConnect={connect}
+                pending={pending}
+              />
+              <Shore
+                role="To"
+                service={target}
+                account={accounts[target]}
+                connected={connections[target]}
+                loaded={connectionsLoaded}
+                onConnect={connect}
+                pending={pending}
+              />
+              <button
+                type="button"
+                onClick={() => setSource(target)}
+                aria-label={`Swap direction. Currently ${sourceName} to ${targetName}`}
+                title="Swap direction"
+                className="group absolute right-5 top-1/2 flex h-12 w-12 -translate-y-1/2 items-center justify-center !border-0 bg-fg text-canvas transition-colors hover:bg-accent hover:text-accent-fg md:left-1/2 md:right-auto md:-translate-x-1/2"
+              >
+                <ArrowLeftRight
+                  className="h-5 w-5 rotate-90 transition-transform duration-300 group-active:rotate-[270deg] md:rotate-0 md:group-active:rotate-180"
+                  aria-hidden="true"
                 />
-                <Button
-                  variant="secondary"
-                  size="icon"
-                  onClick={() => setSource(target)}
-                  aria-label={`Swap direction. Currently ${sourceName} to ${targetName}`}
-                  title="Swap direction"
-                  className="h-9 w-9 self-center rounded-full"
-                >
-                  <ArrowLeftRight className="h-4 w-4 rotate-90 sm:rotate-0" aria-hidden="true" />
-                </Button>
-                <ServiceSlot
-                  role="To"
-                  service={target}
-                  account={accounts[target]}
-                  connected={connections[target]}
-                  loaded={connectionsLoaded}
-                  onConnect={connect}
-                  pending={pending}
-                />
-              </div>
+              </button>
             </Card>
 
-            <section aria-labelledby="what-happens">
-              <h2 id="what-happens" className="mb-3 text-[15px] font-semibold tracking-tight text-fg">
+            {startError}
+
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+              <p className="font-serif text-lg text-fg-muted">
+                {!connectionsLoaded
+                  ? 'Checking your connections…'
+                  : ready
+                    ? `Ready to copy ${sourceName} playlists to ${targetName}.`
+                    : 'Connect both services to start.'}
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  onClick={() => start(source, { dryRun: true })}
+                  disabled={!ready || Boolean(starting)}
+                  loading={starting === 'preview'}
+                >
+                  {starting !== 'preview' && <Eye className="h-5 w-5" aria-hidden="true" />}
+                  Preview
+                </Button>
+                <Button
+                  variant="accent"
+                  size="lg"
+                  onClick={() => start(source)}
+                  disabled={!ready || Boolean(starting)}
+                  loading={starting === 'sync'}
+                >
+                  {starting !== 'sync' && <Play className="h-5 w-5" aria-hidden="true" />}
+                  Start sync
+                </Button>
+              </div>
+            </div>
+
+            <section aria-labelledby="what-happens" className="!mt-16">
+              <h2 id="what-happens" className="mb-4 text-xl font-extrabold tracking-[-0.02em] text-fg">
                 What happens
               </h2>
-              <ol className="space-y-2.5">
+              <Rows as="ol">
                 <Step number={1}>
                   Reads every playlist in your <span className="text-fg">{sourceName}</span> library and skips the tracks{' '}
                   <span className="text-fg">{targetName}</span> already has.
@@ -253,47 +280,13 @@ export default function SyncPanel() {
                   the same name, creating it if it does not exist.
                 </Step>
                 <Step number={4}>Sets everything else aside for you to review, and remembers your answers.</Step>
-              </ol>
+              </Rows>
             </section>
 
             <Callout icon={Info} title="Good to know">
               A sync only adds tracks; nothing is removed or reordered on either side. Running it again adds only what is
               new. Preview shows what it would do without changing anything.
             </Callout>
-
-            {startError}
-
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-              <p className="text-[13px] text-fg-subtle">
-                {!connectionsLoaded
-                  ? 'Checking your connections…'
-                  : ready
-                    ? `Ready to copy ${sourceName} playlists to ${targetName}.`
-                    : 'Connect both services to start.'}
-              </p>
-              <div className="ml-auto flex gap-2">
-                <Button
-                  variant="secondary"
-                  size="lg"
-                  onClick={() => start(source, { dryRun: true })}
-                  disabled={!ready || Boolean(starting)}
-                  loading={starting === 'preview'}
-                >
-                  {starting !== 'preview' && <Eye className="h-4 w-4" aria-hidden="true" />}
-                  Preview
-                </Button>
-                <Button
-                  variant="primary"
-                  size="lg"
-                  onClick={() => start(source)}
-                  disabled={!ready || Boolean(starting)}
-                  loading={starting === 'sync'}
-                >
-                  {starting !== 'sync' && <Play className="h-4 w-4" aria-hidden="true" />}
-                  Start sync
-                </Button>
-              </div>
-            </div>
           </>
         )}
       </div>

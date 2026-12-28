@@ -83,11 +83,11 @@ describe('Settings', () => {
     it('shows the redirect address to register and copies it', async () => {
       const { user } = renderWithProviders(<Settings />)
 
-      expect(await screen.findByText('http://musync.test/auth/spotify/callback')).toBeInTheDocument()
+      expect(await screen.findByText('http://arion.test/auth/spotify/callback')).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: 'Copy redirect uri' }))
 
       expect(await screen.findByRole('button', { name: 'Copy redirect uri' })).toHaveTextContent('Copied')
-      expect(await navigator.clipboard.readText()).toBe('http://musync.test/auth/spotify/callback')
+      expect(await navigator.clipboard.readText()).toBe('http://arion.test/auth/spotify/callback')
     })
 
     it('needs both the client ID and the secret, because the server clears both if one is missing', async () => {
@@ -195,11 +195,11 @@ describe('Settings', () => {
 
       await user.click(within(theme).getByRole('radio', { name: 'Light' }))
       expect(document.documentElement).not.toHaveClass('dark')
-      expect(localStorage.getItem('musync_theme')).toBe('light')
+      expect(localStorage.getItem('arion_theme')).toBe('light')
 
       await user.click(within(theme).getByRole('radio', { name: 'System' }))
       expect(within(theme).getByRole('radio', { name: 'System' })).toBeChecked()
-      expect(localStorage.getItem('musync_theme')).toBe('system')
+      expect(localStorage.getItem('arion_theme')).toBe('system')
     })
 
     it('follows the device when set to System', async () => {
@@ -210,7 +210,7 @@ describe('Settings', () => {
         removeEventListener: (_, listener) => listeners.delete(listener),
       }
       vi.stubGlobal('matchMedia', () => media)
-      localStorage.setItem('musync_theme', 'system')
+      localStorage.setItem('arion_theme', 'system')
 
       renderWithProviders(<Settings />)
       expect(document.documentElement).toHaveClass('dark')
@@ -240,9 +240,9 @@ describe('Settings', () => {
     it('names the version, the server it talks to and the licence', () => {
       renderWithProviders(<Settings />)
       expect(screen.getByText('2.0.0')).toBeInTheDocument()
-      expect(screen.getByText('http://musync.test')).toBeInTheDocument()
+      expect(screen.getByText('http://arion.test')).toBeInTheDocument()
       expect(screen.getByText('GPL-3.0')).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', 'https://github.com/naveenchander30/MuSync')
+      expect(screen.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', 'https://github.com/naveenchander30/arion')
     })
 
     it('says plainly that the demo saves nothing', () => {

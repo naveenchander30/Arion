@@ -71,15 +71,15 @@ export function ToastProvider({ children }) {
             <div
               key={item.id}
               role={item.tone === 'error' ? 'alert' : 'status'}
-              className="pointer-events-auto flex w-full max-w-sm animate-scale-in items-start gap-3 rounded-xl border border-line bg-surface px-3.5 py-3 shadow-pop"
+              className="pointer-events-auto flex w-full max-w-sm animate-scale-in items-start gap-3 border-[1.5px] border-line-strong bg-canvas px-4 py-3.5"
             >
               <Icon className={cn('mt-0.5 h-4 w-4 shrink-0', tone.className)} aria-hidden="true" />
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-fg">{item.title}</p>
+                <p className="text-[15px] font-bold text-fg">{item.title}</p>
                 {item.description && (
                   // Server errors can be a paragraph of stack-trace prose. Show the start; the rest is in the tooltip.
                   <p
-                    className="mt-0.5 line-clamp-3 break-words text-[13px] text-fg-muted"
+                    className="mt-0.5 line-clamp-3 break-words text-sm text-fg-muted"
                     title={typeof item.description === 'string' && item.description.length > 120 ? item.description : undefined}
                   >
                     {item.description}
@@ -90,7 +90,7 @@ export function ToastProvider({ children }) {
                 type="button"
                 onClick={() => dismiss(item.id)}
                 aria-label="Dismiss notification"
-                className="-mr-1 -mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-surface-2 hover:text-fg"
+                className="-mr-1 -mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center text-fg-subtle transition-colors hover:bg-surface-2 hover:text-fg"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

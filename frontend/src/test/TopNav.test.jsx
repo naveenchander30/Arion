@@ -1,17 +1,17 @@
 import { screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import Sidebar from '../components/Sidebar'
+import TopNav from '../components/TopNav'
 import { renderWithProviders } from './utils'
 
 const CONNECTED = { spotify: true, ytmusic: true }
 
-function renderSidebar(props = {}) {
-  return renderWithProviders(<Sidebar currentPage="overview" connections={CONNECTED} onConnect={vi.fn()} {...props} />, { appData: false })
+function renderTopNav(props = {}) {
+  return renderWithProviders(<TopNav currentPage="overview" connections={CONNECTED} onConnect={vi.fn()} {...props} />, { appData: false })
 }
 
-describe('Sidebar', () => {
+describe('TopNav', () => {
   it('links to every screen and marks the current one', () => {
-    renderSidebar({ currentPage: 'schedules' })
+    renderTopNav({ currentPage: 'schedules' })
     const nav = screen.getByRole('navigation', { name: 'Main' })
 
     const expected = [
@@ -29,28 +29,28 @@ describe('Sidebar', () => {
   })
 
   it('shows how many tracks are waiting for review, in words for screen readers', () => {
-    renderSidebar({ reviewCount: 7 })
+    renderTopNav({ reviewCount: 7 })
     const link = screen.getByRole('link', { name: /^Review\s?, 7 tracks to review$/ })
     expect(link).toHaveTextContent('7')
   })
 
   it('says "track" for one and caps a large count', () => {
-    const { unmount } = renderSidebar({ reviewCount: 1 })
+    const { unmount } = renderTopNav({ reviewCount: 1 })
     expect(screen.getByRole('link', { name: /^Review\s?, 1 track to review$/ })).toBeInTheDocument()
     unmount()
 
-    renderSidebar({ reviewCount: 250 })
+    renderTopNav({ reviewCount: 250 })
     expect(screen.getByRole('link', { name: /250 tracks to review/ })).toHaveTextContent('99+')
   })
 
   it('shows no badge when nothing is waiting', () => {
-    renderSidebar({ reviewCount: 0 })
+    renderTopNav({ reviewCount: 0 })
     expect(screen.getByRole('link', { name: 'Review' })).toBeInTheDocument()
   })
 
   it('offers to connect a service that is not connected', async () => {
     const onConnect = vi.fn()
-    const { user } = renderSidebar({ connections: { spotify: true, ytmusic: false }, onConnect })
+    const { user } = renderTopNav({ connections: { spotify: true, ytmusic: false }, onConnect })
 
     expect(screen.getByText('Connected')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Connect' }))
@@ -58,14 +58,14 @@ describe('Sidebar', () => {
   })
 
   it('claims nothing about connections until they have loaded', () => {
-    renderSidebar({ connections: { spotify: false, ytmusic: false }, connectionsLoaded: false })
+    renderTopNav({ connections: { spotify: false, ytmusic: false }, connectionsLoaded: false })
     expect(screen.queryByText('Connected')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Connect' })).not.toBeInTheDocument()
   })
 
   it('shows the signed-in user and logs out', async () => {
     const onLogout = vi.fn()
-    const { user } = renderSidebar({ username: 'jane.doe', showLogout: true, onLogout })
+    const { user } = renderTopNav({ username: 'jane.doe', showLogout: true, onLogout })
 
     expect(screen.getByText('jane.doe')).toBeInTheDocument()
     expect(screen.getByText('JD')).toBeInTheDocument()
@@ -74,21 +74,21 @@ describe('Sidebar', () => {
   })
 
   it('has no account controls when self-hosted', () => {
-    renderSidebar()
+    renderTopNav()
     expect(screen.getByText('Self-hosted')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument()
   })
 
   it('switches between the dark and light themes and remembers the choice', async () => {
-    const { user } = renderSidebar()
+    const { user } = renderTopNav()
     expect(document.documentElement).toHaveClass('dark')
 
     await user.click(screen.getByRole('button', { name: 'Switch to light theme' }))
     expect(document.documentElement).not.toHaveClass('dark')
-    expect(localStorage.getItem('musync_theme')).toBe('light')
+    expect(localStorage.getItem('arion_theme')).toBe('light')
 
     await user.click(screen.getByRole('button', { name: 'Switch to dark theme' }))
     expect(document.documentElement).toHaveClass('dark')
-    expect(localStorage.getItem('musync_theme')).toBe('dark')
+    expect(localStorage.getItem('arion_theme')).toBe('dark')
   })
 })

@@ -83,15 +83,15 @@ describe('consumeAuthRedirect', () => {
   })
 
   it('returns to the screen the user left from', () => {
-    sessionStorage.setItem('musync_return_to', '#/settings')
+    sessionStorage.setItem('arion_return_to', '#/settings')
     window.history.replaceState({}, '', '/?auth=spotify_success')
     consumeAuthRedirect()
     expect(window.location.hash).toBe('#/settings')
-    expect(sessionStorage.getItem('musync_return_to')).toBeNull()
+    expect(sessionStorage.getItem('arion_return_to')).toBeNull()
   })
 
   it('goes to Settings when the server has no Spotify app yet', () => {
-    sessionStorage.setItem('musync_return_to', '#/')
+    sessionStorage.setItem('arion_return_to', '#/')
     window.history.replaceState({}, '', '/?auth=spotify_setup')
     expect(consumeAuthRedirect().auth).toBe('spotify_setup')
     expect(window.location.hash).toBe('#/settings')
@@ -174,7 +174,7 @@ describe('leaving for a provider', () => {
     await connectSpotify()
 
     expect(assign).toHaveBeenCalledWith(`${API_BASE}/auth/spotify/login`)
-    expect(sessionStorage.getItem('musync_return_to')).toBe('#/settings')
+    expect(sessionStorage.getItem('arion_return_to')).toBe('#/settings')
   })
 
   it('takes a short-lived ticket along when signed in, never the session token', async () => {
@@ -207,7 +207,7 @@ describe('errorMessage', () => {
   })
 
   it('explains an unreachable server in plain words', () => {
-    expect(errorMessage({ code: 'ERR_NETWORK', message: 'Network Error' })).toMatch(/Can't reach the MuSync server/)
+    expect(errorMessage({ code: 'ERR_NETWORK', message: 'Network Error' })).toMatch(/Can't reach the Arion server/)
   })
 
   it('says so when the server fails without giving a reason', () => {

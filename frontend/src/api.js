@@ -13,11 +13,11 @@ const API_BASE = (import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http:/
 
 export const IS_HOSTED = import.meta.env.VITE_HOSTED_MODE === 'true'
 
-const TOKEN_KEY = 'musync_token'
-const USER_ID_KEY = 'musync_user_id'
-const USERNAME_KEY = 'musync_username'
-const DEMO_KEY = 'musync_demo'
-const RETURN_KEY = 'musync_return_to'
+const TOKEN_KEY = 'arion_token'
+const USER_ID_KEY = 'arion_user_id'
+const USERNAME_KEY = 'arion_username'
+const DEMO_KEY = 'arion_demo'
+const RETURN_KEY = 'arion_return_to'
 
 function read(storage, key) {
   try {
@@ -125,6 +125,7 @@ const liveEndpoints = {
     register: (data) => api.post('/auth/register', data),
     login: (data) => api.post('/auth/login', data),
     status: () => api.get('/api/auth/status'),
+    providers: () => api.get('/auth/login/providers'),
     googleLogin: () => `${API_BASE}/auth/login/google`,
     githubLogin: () => `${API_BASE}/auth/login/github`,
   },
@@ -197,7 +198,7 @@ export function errorMessage(error, fallback) {
   const fromServer = error?.response?.data?.error
   if (typeof fromServer === 'string' && fromServer.trim()) return fromServer.trim()
   if (error?.code === 'ERR_NETWORK' || error?.message === 'Network Error') {
-    return "Can't reach the MuSync server. Check that it is running."
+    return "Can't reach the Arion server. Check that it is running."
   }
   // The server answered but gave no reason. An unhandled error there sends an
   // HTML page rather than JSON, and "Request failed with status code 500" helps nobody.

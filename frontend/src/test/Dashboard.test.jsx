@@ -66,11 +66,10 @@ describe('Overview', () => {
 
       // 412 + 86 + 57 added, 4 + 1 held back.
       expect(within(totals).getByText('555')).toBeInTheDocument()
-      expect(within(totals).getByText('Across your recent syncs')).toBeInTheDocument()
+      expect(totals).toHaveTextContent('555 songs carried across. 5 need you.')
       expect(within(totals).getByText('5')).toBeInTheDocument()
       expect(within(totals).getByRole('link', { name: /Review them/ })).toHaveAttribute('href', '#/review')
-      expect(within(totals).getByText('3')).toBeInTheDocument()
-      expect(within(totals).getByText('2 completed · 1 failed')).toBeInTheDocument()
+      expect(totals).toHaveTextContent('3 syncs: 2 completed · 1 failed')
     })
 
     it('says when the last good sync ran and offers a new one', async () => {

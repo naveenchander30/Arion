@@ -1,38 +1,39 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeftRight, ArrowRight, Check, ChevronDown, ListChecks, Plug } from 'lucide-react'
+import { ArrowRight, Plus } from 'lucide-react'
 import { buildScript, REVIEW_TEMPLATES } from '../demo/data'
 import { cn } from '../lib/cn'
 import { AUTO_MATCH_THRESHOLD, REPO_URL } from '../lib/constants'
-import { AlbumArt, Confidence, GitHubIcon, ServiceIcon } from './brand'
+import { AlbumArt, GitHubIcon } from './brand'
+import Crossing from './Crossing'
+import { COLUMN } from './layout'
 import LiveSyncCard from './LiveSyncCard'
 import Logo from './Logo'
-import { ThemeToggle } from './Sidebar'
+import Rise from './Rise'
+import Sea from './Sea'
+import { ThemeToggle } from './TopNav'
 import Button from './ui/Button'
-import { Card, Eyebrow } from './ui/primitives'
+import { Rows } from './ui/primitives'
 
 const SETUP_GUIDE_URL = `${REPO_URL}/blob/main/SETUP.md`
 const THRESHOLD = Math.round(AUTO_MATCH_THRESHOLD * 100)
 
 /** The signals in a match score and their weights (backend/sync/matcher.py). */
 const SIGNALS = [
-  { name: 'Title', share: 50, color: 'bg-chart-1', note: 'Compared once version tags and featured artists are set aside.' },
-  { name: 'Artist', share: 35, color: 'bg-chart-2', note: 'Every credited artist is checked, whatever the order.' },
-  { name: 'Length', share: 15, color: 'bg-chart-3', note: 'A difference of up to three seconds scores full marks.' },
+  { name: 'Title', share: 50, look: 'text-fg', note: 'Compared once version tags and featured artists are set aside.' },
+  { name: 'Artist', share: 35, look: 'text-line-strong', note: 'Every credited artist is checked, whatever the order.' },
+  { name: 'Length', share: 15, look: 'text-accent', note: 'A difference of up to three seconds scores full marks.' },
 ]
 
 const STEPS = [
   {
-    icon: Plug,
     title: 'Connect both libraries',
-    body: 'Approve MuSync in Spotify, and hand it the session of your signed-in YouTube Music tab. Both are stored encrypted.',
+    body: 'Approve Arion in Spotify, and hand it the session of your signed-in YouTube Music tab. Both are stored encrypted.',
   },
   {
-    icon: ArrowLeftRight,
     title: 'Pick a direction',
     body: 'Preview what a sync would do, then run it. Run it again whenever you like: it only adds what is missing.',
   },
   {
-    icon: ListChecks,
     title: 'Settle the close calls',
     body: 'Tracks it is not sure about wait in a review queue with the closest results. Your answers are remembered.',
   },
@@ -76,14 +77,14 @@ const FAQ = [
   },
   {
     q: 'How does it reach YouTube Music?',
-    a: 'YouTube Music has no public API. MuSync uses the open-source ytmusicapi library with the session of your signed-in browser. That session gives full access to your Google account, so only connect it to a server you run yourself. It is unofficial and can break when YouTube changes something.',
+    a: 'YouTube Music has no public API. Arion uses the open-source ytmusicapi library with the session of your signed-in browser. That session gives full access to your Google account, so only connect it to a server you run yourself. It is unofficial and can break when YouTube changes something.',
   },
   {
     q: 'Where are my sign-ins kept?',
-    a: 'In the database of the MuSync server you use, encrypted. If you self-host, that database is yours.',
+    a: 'In the database of the Arion server you use, encrypted. If you self-host, that database is yours.',
   },
   {
-    q: 'Is MuSync affiliated with Spotify or YouTube?',
+    q: 'Is Arion affiliated with Spotify or YouTube?',
     a: 'No. It is an independent open-source project that works through your own accounts.',
   },
 ]
@@ -121,61 +122,105 @@ function usePreviewJob() {
   }
 }
 
-function PreviewCandidate({ candidate, chosen }) {
+const reducedMotion = () =>
+  typeof window.matchMedia !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** The hero's leap: it sets off when the page opens, and scrolling carries it to the far shore. */
+function useLeap() {
+  const [progress, setProgress] = useState(() => (reducedMotion() ? 0.6 : 0))
+
+  useEffect(() => {
+    if (reducedMotion()) return undefined
+    let frame = 0
+    let opened = 0
+    const begin = performance.now()
+    const place = () => setProgress(opened + (1 - opened) * Math.min(1, window.scrollY / (window.innerHeight * 0.75)))
+    const open = (time) => {
+      const share = Math.max(0, Math.min(1, (time - begin) / 2600))
+      opened = 0.6 * (1 - (1 - share) ** 3)
+      place()
+      if (share < 1) frame = requestAnimationFrame(open)
+    }
+    frame = requestAnimationFrame(open)
+    window.addEventListener('scroll', place, { passive: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', place)
+    }
+  }, [])
+
+  return progress
+}
+
+function Leap() {
+  const progress = useLeap()
   return (
-    <li className="flex items-center gap-3 px-4 py-3">
-      <AlbumArt src={candidate.thumbnail_url} className="h-10 w-10" />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px] font-medium text-fg">{candidate.title}</p>
-        <p className="truncate text-xs text-fg-subtle">{candidate.artists.join(', ')}</p>
+    <div className="relative" aria-hidden="true">
+      <Crossing progress={progress} rise={76} dolphin={0.125} asks={[9, 23, 30, 50]} className="hidden sm:block" />
+      <Crossing progress={progress} width={420} rise={56} count={26} asks={[5, 17]} dolphin={0.24} className="sm:hidden" />
+      <div className="mt-3 flex justify-between font-serif text-base italic text-fg-muted sm:text-lg">
+        <span>Spotify</span>
+        <span>YouTube Music</span>
       </div>
-      <Confidence score={candidate.match_score} className="w-[84px]" />
-      <span
-        className={cn(
-          'hidden h-7 items-center rounded-lg px-2.5 text-xs font-medium sm:inline-flex',
-          chosen ? 'bg-inverse text-inverse-fg' : 'border border-line text-fg-muted',
-        )}
-      >
-        Use this
-      </span>
-    </li>
+    </div>
   )
 }
 
-/** The product, running on sample data. Decorative: hidden from assistive tech. */
-function ProductPreview() {
-  const job = usePreviewJob()
-  const sample = REVIEW_TEMPLATES['Paper Planets (Live at Red Rocks)']
+/** A real review from the sample library: pick a result and see how far its score gets. */
+function ScoreTrial() {
+  const { candidates } = REVIEW_TEMPLATES['Paper Planets (Live at Red Rocks)']
+  const [chosen, setChosen] = useState(0)
+  const candidate = candidates[chosen]
+  const percent = Math.round(candidate.match_score * 100)
 
   return (
-    <div className="relative mx-auto mt-14 max-w-[1000px] sm:mt-16" aria-hidden="true">
-      <div className="pointer-events-none absolute -inset-x-6 -top-8 bottom-10 -z-10 rounded-[48px] bg-accent/15 blur-3xl" />
-      <div className="overflow-hidden rounded-2xl border border-line bg-canvas shadow-pop">
-        <div className="flex h-9 items-center gap-1.5 border-b border-line bg-surface px-4">
-          <span className="h-2.5 w-2.5 rounded-full bg-fg/15" />
-          <span className="h-2.5 w-2.5 rounded-full bg-fg/15" />
-          <span className="h-2.5 w-2.5 rounded-full bg-fg/15" />
-        </div>
-        <div className="grid gap-4 p-4 text-left sm:p-5 md:grid-cols-[1.1fr_1fr]">
-          <LiveSyncCard job={job} staticClock />
-          <Card className="overflow-hidden">
-            <div className="border-b border-line px-4 py-3.5">
-              <p className="flex items-center gap-2 text-xs text-fg-subtle">
-                <ServiceIcon service="spotify" className="h-3.5 w-3.5" title="" />
-                Needs your call · in Late Night Drive
-              </p>
-              <p className="mt-1.5 truncate text-sm font-semibold text-fg">Paper Planets (Live at Red Rocks)</p>
-              <p className="truncate text-[13px] text-fg-muted">{sample.artist_names}</p>
-            </div>
-            <ul className="divide-y divide-line">
-              {sample.candidates.slice(0, 3).map((candidate, index) => (
-                <PreviewCandidate key={candidate.videoId} candidate={candidate} chosen={index === 0} />
-              ))}
-            </ul>
-          </Card>
-        </div>
+    <div>
+      <p className="font-serif text-lg text-fg-muted">
+        Say the playlist has <span className="text-fg">Paper Planets (Live at Red Rocks)</span> by The Lanterns, and that exact recording is
+        not there. Which of these would you accept?
+      </p>
+      <div role="radiogroup" aria-label="Search results" className="mt-6 grid border-[1.5px] border-line-strong md:grid-cols-3">
+        {candidates.map((option, index) => (
+          <button
+            key={option.videoId}
+            type="button"
+            role="radio"
+            aria-checked={index === chosen}
+            onClick={() => setChosen(index)}
+            className={cn(
+              'flex items-center gap-4 border-line-strong p-4 text-left transition-colors focus-visible:-outline-offset-2 max-md:[&+&]:border-t-[1.5px] md:[&+&]:border-l-[1.5px]',
+              index === chosen ? 'bg-inverse text-inverse-fg' : 'hover:bg-surface-2',
+            )}
+          >
+            <AlbumArt src={option.thumbnail_url} className="h-12 w-12" />
+            <span className="min-w-0">
+              <span className="block font-bold leading-snug">{option.title}</span>
+              <span className={cn('block text-sm', index !== chosen && 'text-fg-muted')}>{option.artists.join(', ')}</span>
+            </span>
+          </button>
+        ))}
       </div>
-      <p className="mt-3 text-center text-xs text-fg-subtle">Made-up tracks, real interface. The demo runs these same screens.</p>
+
+      <div className="mt-12 flex items-end gap-5">
+        <p className="display text-[72px] tabular-nums text-fg sm:text-[120px]">{percent}%</p>
+        <p className="pb-2 font-serif text-lg leading-snug text-fg-muted sm:pb-4 sm:text-xl" aria-live="polite">
+          {candidate.reasons.join('. ')}.<br />
+          <span className="text-accent">Not added. Arion asks you.</span>
+        </p>
+      </div>
+      <div className="relative mt-10 h-14" aria-hidden="true">
+        <div className="marks h-full w-full text-line" style={{ '--n': 100 }} />
+        <div
+          className="absolute inset-0 transition-[clip-path] duration-700 ease-[cubic-bezier(0.16,1,0.3,1)]"
+          style={{ clipPath: `inset(0 ${100 - percent}% 0 0)` }}
+        >
+          <div className="marks h-full w-full text-fg" style={{ '--n': 100 }} />
+        </div>
+        <span className="absolute -bottom-2 -top-8 w-[3px] bg-accent" style={{ left: `${THRESHOLD}%` }} />
+        <span className="absolute -top-8 -translate-x-full whitespace-nowrap pr-3 font-serif text-base italic text-accent" style={{ left: `${THRESHOLD}%` }}>
+          Added without asking from {THRESHOLD}%
+        </span>
+      </div>
     </div>
   )
 }
@@ -183,50 +228,39 @@ function ProductPreview() {
 function ScoreFigure() {
   const summary = SIGNALS.map((signal) => `${signal.name} ${signal.share}%`).join(', ')
   return (
-    <Card as="figure" className="m-0 p-5 sm:p-6">
-      <figcaption className="text-[15px] font-semibold tracking-tight text-fg">What goes into a score</figcaption>
-      <div className="mt-4 flex h-2 gap-0.5" role="img" aria-label={`Share of the score: ${summary}.`}>
+    <figure className="m-0">
+      <figcaption className="text-2xl font-extrabold tracking-[-0.025em] text-fg">What a score is made of</figcaption>
+      <div className="mt-6 flex h-14" role="img" aria-label={`Share of the score: ${summary}.`}>
         {SIGNALS.map((signal) => (
-          <span
-            key={signal.name}
-            title={`${signal.name}: ${signal.share}%`}
-            className={cn('h-full rounded-full', signal.color)}
-            style={{ width: `${signal.share}%` }}
-          />
+          <span key={signal.name} className={cn('marks h-full', signal.look)} style={{ '--n': signal.share, width: `${signal.share}%` }} />
         ))}
       </div>
-      <dl className="mt-5 space-y-3.5">
+      <dl className="mt-6 grid gap-x-10 gap-y-6 md:grid-cols-3">
         {SIGNALS.map((signal) => (
-          <div key={signal.name} className="grid grid-cols-[auto_1fr_auto] items-baseline gap-x-3">
-            <span className={cn('h-2.5 w-2.5 translate-y-px rounded-[3px]', signal.color)} aria-hidden="true" />
-            <dt className="text-sm font-medium text-fg">{signal.name}</dt>
-            <dd className="tnum font-mono text-[13px] text-fg">{signal.share}%</dd>
-            <dd className="col-start-2 col-end-4 mt-0.5 text-[13px] text-fg-subtle">{signal.note}</dd>
+          <div key={signal.name}>
+            <dt className="flex items-baseline gap-2.5 text-lg font-bold text-fg">
+              <span className={cn('h-4 w-1 translate-y-0.5 bg-current', signal.look)} aria-hidden="true" />
+              {signal.name}
+              <span className="tnum ml-auto md:ml-0">{signal.share}%</span>
+            </dt>
+            <dd className="mt-1.5 font-serif text-[17px] leading-snug text-fg-muted">{signal.note}</dd>
           </div>
         ))}
       </dl>
-      <p className="mt-5 border-t border-line pt-4 text-xs text-fg-subtle">
+      <p className="mt-6 font-serif text-base italic text-fg-subtle">
         Weights when the album and length are both known. They shift towards title and artist when one is missing.
       </p>
-    </Card>
+    </figure>
   )
 }
 
-function SectionIntro({ eyebrow, title, children, className }) {
-  return (
-    <div className={cn('max-w-[620px]', className)}>
-      <Eyebrow>{eyebrow}</Eyebrow>
-      <h2 className="mt-3 text-balance text-[28px] font-semibold leading-[1.12] tracking-[-0.025em] text-fg sm:text-[34px]">{title}</h2>
-      {children && <p className="mt-4 text-base leading-relaxed text-fg-muted">{children}</p>}
-    </div>
-  )
-}
+const HEADLINE = 'text-[44px] text-fg sm:text-[72px] lg:text-[96px]'
 
 const NAV = [
-  { href: '#how', label: 'How it works' },
+  { href: '#how', label: 'How it crosses' },
   { href: '#matching', label: 'Matching' },
-  { href: '#self-host', label: 'Self-host' },
-  { href: '#faq', label: 'FAQ' },
+  { href: '#self-host', label: 'Run it yourself' },
+  { href: '#faq', label: 'Questions' },
 ]
 
 /**
@@ -238,223 +272,222 @@ export default function LandingPage({ mode = 'hosted', onGetStarted, onTryDemo }
   const demoSite = mode === 'demo'
   const primaryLabel = demoSite ? 'Open the demo' : 'Get started'
   const primaryAction = demoSite ? onTryDemo : onGetStarted
+  const job = usePreviewJob()
 
   return (
-    <div className="relative isolate min-h-dvh overflow-x-clip bg-canvas text-fg">
-      <header className="sticky top-0 z-40 border-b border-line/70 bg-canvas/80 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-[1120px] items-center gap-3 px-5 sm:px-8">
-          <a href="#top" aria-label="MuSync home" className="rounded-md">
-            <Logo markClassName="h-6 w-6" />
+    <div id="top" className="min-h-dvh overflow-x-clip bg-canvas text-fg">
+      <header className="sticky top-0 z-40 bg-canvas">
+        <div className={cn(COLUMN, 'flex h-[68px] items-center gap-3')}>
+          <a href="#top" aria-label="Arion home">
+            <Logo />
           </a>
-          <nav aria-label="Sections" className="ml-6 hidden items-center gap-1 md:flex">
+          <nav aria-label="Sections" className="ml-auto hidden items-center gap-8 md:flex">
             {NAV.map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                className="rounded-md px-2.5 py-1.5 text-[13.5px] text-fg-muted transition-colors hover:text-fg"
-              >
+              <a key={item.href} href={item.href} className="text-[15px] font-semibold text-fg-muted decoration-accent decoration-2 underline-offset-8 hover:text-fg hover:underline">
                 {item.label}
               </a>
             ))}
           </nav>
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex items-center gap-1 md:ml-6">
             <a
               href={REPO_URL}
               target="_blank"
               rel="noreferrer"
-              aria-label="MuSync on GitHub (opens in a new tab)"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
+              aria-label="Arion on GitHub (opens in a new tab)"
+              className="flex h-9 w-9 items-center justify-center text-fg-muted transition-colors hover:bg-surface-2 hover:text-fg"
             >
               <GitHubIcon className="h-[18px] w-[18px]" />
             </a>
             <ThemeToggle />
-            <Button variant="primary" size="sm" onClick={primaryAction} className="ml-1.5">
+            <Button variant="primary" size="sm" onClick={primaryAction} className="ml-2">
               {demoSite ? 'Open the demo' : 'Sign in'}
             </Button>
           </div>
         </div>
       </header>
 
-      <main id="top">
-        {/* Hero */}
-        <section className="relative px-5 pb-20 pt-16 text-center sm:px-8 sm:pb-28 sm:pt-24">
-          <div
-            className="bg-grid pointer-events-none absolute inset-x-0 top-0 -z-10 h-[560px] [mask-image:radial-gradient(ellipse_65%_60%_at_50%_0%,black,transparent)]"
+      <main>
+        {/* The name stands in the sea; the leap goes over it. */}
+        <section className="flex min-h-[calc(100svh-68px)] flex-col">
+          <div className={COLUMN}>
+            <Leap />
+          </div>
+          <p
+            className="mt-5 select-none whitespace-nowrap text-center text-[25.2vw] font-black leading-[0.72] tracking-[-0.045em] text-fg sm:text-[min(23vw,37svh,340px)]"
             aria-hidden="true"
-          />
-          <div
-            className="pointer-events-none absolute left-1/2 top-[-220px] -z-10 h-[420px] w-[min(860px,100%)] -translate-x-1/2 rounded-full bg-accent/20 blur-[110px]"
-            aria-hidden="true"
-          />
-
-          <p className="inline-flex h-7 items-center gap-2 rounded-full border border-line bg-surface px-3 text-xs font-medium text-fg-muted">
-            <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
-            Open source · GPL-3.0
+          >
+            ARION
           </p>
-          <h1 className="mx-auto mt-6 max-w-[820px] text-[33px] font-semibold leading-[1.06] tracking-[-0.035em] text-fg sm:text-[58px] sm:leading-[1.04] lg:text-[66px]">
-            <span className="block">One set of playlists.</span>{' '}
-            <span className="block">Two music services.</span>
-          </h1>
-          <p className="mx-auto mt-6 max-w-[600px] text-pretty text-[17px] leading-relaxed text-fg-muted">
-            MuSync copies your playlists between Spotify and YouTube Music. It scores every match, adds the ones it is sure
-            of, and asks you about the rest.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Button variant="primary" size="lg" onClick={primaryAction}>
-              {primaryLabel}
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Button>
-            {demoSite ? (
-              <Button variant="secondary" size="lg" href={REPO_URL} target="_blank" rel="noreferrer">
-                <GitHubIcon />
-                View the source
-              </Button>
-            ) : (
-              <Button variant="secondary" size="lg" onClick={onTryDemo}>
-                Try the demo
-              </Button>
-            )}
-          </div>
-          <p className="mt-4 text-[13px] text-fg-subtle">
-            {demoSite
-              ? 'The demo runs in your browser on made-up tracks. No account needed.'
-              : 'The demo needs no account and runs entirely in your browser.'}
-          </p>
-
-          <ProductPreview />
-        </section>
-
-        {/* How it works */}
-        <section id="how" className="scroll-mt-20 border-t border-line px-5 py-20 sm:px-8 sm:py-24">
-          <div className="mx-auto max-w-[1120px]">
-            <SectionIntro eyebrow="How it works" title="Three steps, then it stays out of your way." />
-            <ol className="mt-12 grid gap-5 md:grid-cols-3">
-              {STEPS.map((step, index) => (
-                <Card as="li" key={step.title} className="p-6">
-                  <div className="flex items-center justify-between">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-surface-2 text-fg">
-                      <step.icon className="h-[18px] w-[18px]" aria-hidden="true" />
-                    </span>
-                    <span className="tnum font-mono text-xs text-fg-subtle" aria-hidden="true">
-                      0{index + 1}
-                    </span>
-                  </div>
-                  <h3 className="mt-5 text-base font-semibold tracking-tight text-fg">{step.title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-fg-muted">{step.body}</p>
-                </Card>
-              ))}
-            </ol>
-          </div>
-        </section>
-
-        {/* Matching */}
-        <section id="matching" className="scroll-mt-20 border-t border-line px-5 py-20 sm:px-8 sm:py-24">
-          <div className="mx-auto grid max-w-[1120px] items-start gap-x-16 gap-y-12 lg:grid-cols-[1fr_440px]">
-            <div>
-              <SectionIntro eyebrow="Matching" title="It would rather ask than guess.">
-                When the exact recording is not there, the easy move is to add whatever came back first: a live take, a
-                cover, a remix. MuSync scores every candidate instead, and only adds a track on its own at {THRESHOLD}% or
-                higher.
-              </SectionIntro>
-              <ul className="mt-10 space-y-6">
-                {RULES.map((rule) => (
-                  <li key={rule.title} className="flex gap-4">
-                    <span
-                      className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent"
-                      aria-hidden="true"
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                    </span>
-                    <div>
-                      <h3 className="text-[15px] font-semibold tracking-tight text-fg">{rule.title}</h3>
-                      <p className="mt-1 text-sm leading-relaxed text-fg-muted">{rule.body}</p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <ScoreFigure />
-          </div>
-        </section>
-
-        {/* Self-host */}
-        <section id="self-host" className="scroll-mt-20 border-t border-line px-5 py-20 sm:px-8 sm:py-24">
-          <div className="mx-auto grid max-w-[1120px] items-start gap-x-16 gap-y-10 lg:grid-cols-[1fr_440px]">
-            <div>
-              <SectionIntro eyebrow="Self-host" title="Your server, your sign-ins, your API keys.">
-                MuSync is built to run on a machine you control. Your sign-ins stay in your own database, and nobody else
-                can use them.
-              </SectionIntro>
-              <div className="mt-8 flex flex-wrap gap-3">
-                <Button variant="primary" href={SETUP_GUIDE_URL} target="_blank" rel="noreferrer">
-                  Read the setup guide
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          <Sea className="relative -mt-[calc(64px+min(3.4vw,44px))] min-h-[210px] w-full flex-1" />
+          <div className={cn(COLUMN, 'relative pb-10 pt-4')}>
+            <div className="grid items-end gap-x-12 gap-y-6 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
+              <h1 className="display text-[40px] sm:text-[56px]">
+                <span className="block">Your playlists,</span> <span className="block">carried across.</span>
+              </h1>
+              <p className="max-w-[440px] font-serif text-lg leading-snug text-fg-muted lg:justify-self-center">
+                Arion copies playlists between Spotify and YouTube Music. It adds the songs it is sure of and asks you about the rest.
+              </p>
+              <div className="flex flex-wrap gap-3">
+                <Button variant="accent" size="lg" onClick={primaryAction}>
+                  {primaryLabel}
+                  <ArrowRight className="h-5 w-5" aria-hidden="true" />
                 </Button>
-                <Button variant="secondary" href={REPO_URL} target="_blank" rel="noreferrer">
-                  <GitHubIcon />
-                  Source on GitHub
-                </Button>
+                {demoSite ? (
+                  <Button variant="secondary" size="lg" href={REPO_URL} target="_blank" rel="noreferrer">
+                    View the source
+                  </Button>
+                ) : (
+                  <Button variant="secondary" size="lg" onClick={onTryDemo}>
+                    Try the demo
+                  </Button>
+                )}
               </div>
             </div>
-            <Card className="p-5 sm:p-6">
-              <h3 className="text-[15px] font-semibold tracking-tight text-fg">What you need</h3>
-              <ul className="mt-4 space-y-3">
-                {[
-                  ['Docker', 'which brings the app, PostgreSQL and Redis up with one command'],
-                  ['A Spotify developer app', 'for its client ID and secret'],
-                  ['A signed-in browser', 'to connect YouTube Music'],
-                ].map(([name, purpose]) => (
-                  <li key={name} className="flex gap-3 text-sm">
-                    <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden="true" />
-                    <span className="text-fg-muted">
-                      <span className="font-medium text-fg">{name}</span>, {purpose}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-5 border-t border-line pt-4 font-mono text-xs text-fg-subtle">Flask · Celery · PostgreSQL · Redis · React</p>
-            </Card>
           </div>
         </section>
 
-        {/* FAQ */}
-        <section id="faq" className="scroll-mt-20 border-t border-line px-5 py-20 sm:px-8 sm:py-24">
-          <div className="mx-auto grid max-w-[1120px] items-start gap-x-16 gap-y-10 lg:grid-cols-[1fr_minmax(0,600px)]">
-            <SectionIntro eyebrow="FAQ" title="Questions worth asking first." />
-            <div className="divide-y divide-line border-y border-line">
-              {FAQ.map((item) => (
-                <details key={item.q} className="group">
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-4 text-[15px] font-medium text-fg [&::-webkit-details-marker]:hidden">
-                    {item.q}
-                    <ChevronDown
-                      className="h-4 w-4 shrink-0 text-fg-subtle transition-transform duration-200 group-open:rotate-180"
-                      aria-hidden="true"
-                    />
-                  </summary>
-                  <p className="pb-5 pr-8 text-sm leading-relaxed text-fg-muted">{item.a}</p>
-                </details>
+        {/* The story behind the name */}
+        <section className={cn(COLUMN, 'py-28 sm:py-44')}>
+          <Rise as="p" className="max-w-[1050px] !leading-[1.08] text-[32px] text-fg sm:text-[52px] lg:text-[64px]">
+            Sailors wanted Arion’s money and told him to jump. He sang one last song, jumped, and a dolphin carried him to shore.
+          </Rise>
+          <p className="mt-8 font-serif text-xl italic text-fg-subtle">
+            Herodotus, Histories 1.24. This Arion does the carrying, and nobody has to jump.
+          </p>
+        </section>
+
+        <section id="how" className="scroll-mt-16">
+          <div className={COLUMN}>
+            <Rise className={HEADLINE}>Three steps, then calm water.</Rise>
+            <Rows as="ol" className="mt-14">
+              {STEPS.map((step, index) => (
+                <li key={step.title} className="grid items-baseline gap-x-10 gap-y-2 py-8 md:grid-cols-[5rem_1fr_1.1fr]">
+                  <span className="display text-5xl text-accent" aria-hidden="true">
+                    {index + 1}
+                  </span>
+                  <h3 className="text-[28px] font-extrabold leading-tight tracking-[-0.03em] text-fg">{step.title}</h3>
+                  <p className="font-serif text-lg leading-relaxed text-fg-muted">{step.body}</p>
+                </li>
               ))}
+            </Rows>
+            {/* The real component on sample data. Decorative, so hidden from assistive tech. */}
+            <div className="mt-20" aria-hidden="true">
+              <LiveSyncCard job={job} staticClock />
+              <p className="mt-3 font-serif text-base italic text-fg-subtle">Made-up songs, real interface. The demo runs these same screens.</p>
             </div>
           </div>
+        </section>
+
+        <section id="matching" className="scroll-mt-16 pt-32 sm:pt-48">
+          <div className={COLUMN}>
+            <Rise className={HEADLINE}>It would rather ask than guess.</Rise>
+            <div className="mt-14">
+              <ScoreTrial />
+            </div>
+          </div>
+        </section>
+
+        {/* The one flooded screen: the rule everything else follows from. */}
+        <section className="mt-32 bg-flood text-flood-fg sm:mt-44">
+          <div className={cn(COLUMN, 'py-20 sm:py-28')}>
+            <p className="display text-[44vw] !leading-[0.78] !tracking-[-0.06em] lg:text-[min(40vw,620px)]">{THRESHOLD}%</p>
+            <Rise as="p" className="mt-12 max-w-[900px] text-[32px] !leading-[1.05] sm:text-[52px]">
+              At or above it, the song is added. Below it, you decide.
+            </Rise>
+          </div>
+        </section>
+
+        <section className="pt-28 sm:pt-40">
+          <div className={COLUMN}>
+            <ScoreFigure />
+            <ul className="mt-20 grid gap-x-10 gap-y-10 border-t-[1.5px] border-fg pt-8 md:grid-cols-3">
+              {RULES.map((rule) => (
+                <li key={rule.title}>
+                  <h3 className="text-[22px] font-extrabold leading-tight tracking-[-0.025em] text-fg">{rule.title}</h3>
+                  <p className="mt-3 font-serif text-lg leading-relaxed text-fg-muted">{rule.body}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        <section id="self-host" className="scroll-mt-16 pt-32 sm:pt-48">
+          <div className={COLUMN}>
+            <Rise className={HEADLINE}>Your ship, your crew, your keys.</Rise>
+            <div className="mt-12 grid items-start gap-x-16 gap-y-12 lg:grid-cols-2">
+              <div>
+                <p className="max-w-[540px] font-serif text-xl leading-relaxed text-fg-muted">
+                  Arion is built to run on a machine you control. Your sign-ins stay in your own database, and nobody else can use them.
+                </p>
+                <div className="mt-8 flex flex-wrap gap-3">
+                  <Button variant="primary" size="lg" href={SETUP_GUIDE_URL} target="_blank" rel="noreferrer">
+                    Read the setup guide
+                    <ArrowRight className="h-5 w-5" aria-hidden="true" />
+                  </Button>
+                  <Button variant="secondary" size="lg" href={REPO_URL} target="_blank" rel="noreferrer">
+                    <GitHubIcon className="h-5 w-5" />
+                    Source on GitHub
+                  </Button>
+                </div>
+              </div>
+              <div>
+                <h3 className="font-serif text-lg italic text-fg-subtle">What you need</h3>
+                <Rows className="mt-3">
+                  {[
+                    ['Docker', 'Brings the app, PostgreSQL and Redis up with one command.'],
+                    ['A Spotify developer app', 'For its client ID and secret.'],
+                    ['A signed-in browser', 'To connect YouTube Music.'],
+                  ].map(([name, purpose]) => (
+                    <li key={name} className="py-5">
+                      <p className="text-xl font-bold tracking-[-0.02em] text-fg">{name}</p>
+                      <p className="mt-0.5 font-serif text-lg text-fg-muted">{purpose}</p>
+                    </li>
+                  ))}
+                </Rows>
+                <p className="mt-4 text-sm text-fg-subtle">Built with Flask, Celery, PostgreSQL, Redis and React.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="faq" className="scroll-mt-16 pt-32 sm:pt-48">
+          <div className={COLUMN}>
+            <Rise className={HEADLINE}>Before you cast off.</Rise>
+            <Rows as="div" className="mt-14">
+              {FAQ.map((item) => (
+                <details key={item.q} className="group">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-6 py-6 text-xl font-bold tracking-[-0.02em] text-fg hover:text-accent sm:text-2xl [&::-webkit-details-marker]:hidden">
+                    {item.q}
+                    <Plus className="h-6 w-6 shrink-0 text-accent transition-transform duration-300 group-open:rotate-45" aria-hidden="true" />
+                  </summary>
+                  <p className="max-w-[760px] pb-8 pr-8 font-serif text-lg leading-relaxed text-fg-muted">{item.a}</p>
+                </details>
+              ))}
+            </Rows>
+          </div>
+        </section>
+
+        <section className="pt-32 sm:pt-48">
+          <div className={cn(COLUMN, 'relative flex flex-wrap items-end justify-between gap-x-10 gap-y-8')}>
+            <Rise className={HEADLINE}>Carry yours over.</Rise>
+            <Button variant="accent" size="lg" onClick={primaryAction} className="lg:mb-3">
+              {primaryLabel}
+              <ArrowRight className="h-5 w-5" aria-hidden="true" />
+            </Button>
+          </div>
+          <Sea className="mt-6 h-[320px] w-full" />
         </section>
       </main>
 
-      <footer className="border-t border-line px-5 py-10 sm:px-8">
-        <div className="mx-auto flex max-w-[1120px] flex-wrap items-center justify-between gap-x-8 gap-y-4">
-          <Logo markClassName="h-5 w-5" />
-          <p className="text-xs text-fg-subtle">
-            GPL-3.0 licensed. Not affiliated with Spotify or YouTube; both names belong to their owners.
-          </p>
-          <a
-            href={REPO_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 text-[13px] text-fg-muted transition-colors hover:text-fg"
-          >
-            <GitHubIcon className="h-3.5 w-3.5" />
-            GitHub
-          </a>
-        </div>
+      <footer className={cn(COLUMN, 'flex flex-wrap items-center justify-between gap-x-8 gap-y-4 pb-10 pt-4')}>
+        <Logo markClassName="h-6 w-6" />
+        <p className="font-serif text-base text-fg-subtle">
+          GPL-3.0 licensed. Not affiliated with Spotify or YouTube; both names belong to their owners.
+        </p>
+        <a href={REPO_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-[15px] font-semibold text-fg-muted hover:text-fg">
+          <GitHubIcon className="h-4 w-4" />
+          GitHub
+        </a>
       </footer>
     </div>
   )

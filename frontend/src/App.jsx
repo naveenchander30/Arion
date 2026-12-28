@@ -17,12 +17,13 @@ import LoginPanel from './components/LoginPanel'
 import MismatchReview from './components/MismatchReview'
 import SchedulerManager from './components/SchedulerManager'
 import Settings from './components/Settings'
-import Sidebar from './components/Sidebar'
+import TopNav from './components/TopNav'
 import SyncPanel from './components/SyncPanel'
-import { DemoBanner, MobileNav, MobileTopBar, Page } from './components/layout'
+import { COLUMN, DemoBanner, MobileNav, MobileTopBar, Page } from './components/layout'
 import Button from './components/ui/Button'
 import { Callout, EmptyState } from './components/ui/primitives'
 import { useToast } from './components/ui/Toast'
+import { cn } from './lib/cn'
 import { AppDataProvider, useAppData, waitingForReview } from './lib/appData'
 import { hrefFor, navigate, useRoute } from './lib/router'
 import { ConnectProvider, useConnect } from './lib/useConnect'
@@ -87,36 +88,32 @@ function Shell({ authResult, username, canLogOut, onLogout }) {
           event.preventDefault()
           mainRef.current?.focus()
         }}
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-lg focus:bg-inverse focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-inverse-fg"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:bg-inverse focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-inverse-fg"
       >
         Skip to content
       </a>
       {IS_DEMO && <DemoBanner />}
-      <div className="flex min-h-0 flex-1">
-        <Sidebar
-          currentPage={route.name}
-          connections={connections}
-          connectionsLoaded={connectionsLoaded}
-          reviewCount={reviewCount}
-          onConnect={connect}
-          username={username}
-          showLogout={canLogOut}
-          onLogout={onLogout}
-        />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <MobileTopBar />
-          <main ref={mainRef} id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">
-            {unreachable && (
-              <div className="mx-auto w-full max-w-[1080px] px-4 pt-6 sm:px-6 md:px-10">
-                <Callout tone="danger" icon={ServerOff} title="Can't reach the MuSync server">
-                  Tried {API_BASE || window.location.origin}. Retrying automatically; check that the backend is running.
-                </Callout>
-              </div>
-            )}
-            {screen}
-          </main>
-        </div>
-      </div>
+      <TopNav
+        currentPage={route.name}
+        connections={connections}
+        connectionsLoaded={connectionsLoaded}
+        reviewCount={reviewCount}
+        onConnect={connect}
+        username={username}
+        showLogout={canLogOut}
+        onLogout={onLogout}
+      />
+      <MobileTopBar />
+      <main ref={mainRef} id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto outline-none">
+        {unreachable && (
+          <div className={cn(COLUMN, 'pt-6')}>
+            <Callout tone="danger" icon={ServerOff} title="Can't reach the Arion server">
+              Tried {API_BASE || window.location.origin}. Retrying automatically; check that the backend is running.
+            </Callout>
+          </div>
+        )}
+        {screen}
+      </main>
       <MobileNav currentPage={route.name} reviewCount={reviewCount} />
     </div>
   )

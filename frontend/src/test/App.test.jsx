@@ -39,7 +39,7 @@ describe('App, self-hosted', () => {
     expect(await pageTitle(title)).toBeInTheDocument()
   })
 
-  it('marks the current screen in both the sidebar and the phone tab bar', async () => {
+  it('marks the current screen in both the top bar and the phone tab bar', async () => {
     window.history.replaceState({}, '', '/#/schedules')
     renderApp()
     await pageTitle('Schedules')
@@ -62,8 +62,8 @@ describe('App, self-hosted', () => {
     serve({ jobs: [makeJob({ failed_tracks: 4 }), makeJob({ failed_tracks: 1 }), makeJob()] })
     renderApp()
 
-    const sidebar = within(screen.getAllByRole('navigation', { name: 'Main' })[0])
-    expect(await sidebar.findByRole('link', { name: /^Review\s?, 5 tracks to review$/ })).toBeInTheDocument()
+    const topBar = within(screen.getAllByRole('navigation', { name: 'Main' })[0])
+    expect(await topBar.findByRole('link', { name: /^Review\s?, 5 tracks to review$/ })).toBeInTheDocument()
   })
 
   it.each([
@@ -81,8 +81,8 @@ describe('App, self-hosted', () => {
     renderApp()
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent("Can't reach the MuSync server")
-    expect(alert).toHaveTextContent('Tried http://musync.test.')
+    expect(alert).toHaveTextContent("Can't reach the Arion server")
+    expect(alert).toHaveTextContent('Tried http://arion.test.')
   })
 
   it('moves focus to the content from the skip link', async () => {
@@ -98,7 +98,7 @@ describe('App, self-hosted', () => {
     endpoints.jobs.getByUser.mockRejectedValue(httpError(401, 'Authentication token is missing'))
     renderApp()
 
-    expect(await screen.findByRole('heading', { name: 'Sign in to MuSync' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Sign in to Arion' })).toBeInTheDocument()
     expect(screen.queryByText(/session expired/)).not.toBeInTheDocument()
     // A self-hosted build has no landing page to go back to.
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument()
@@ -113,14 +113,14 @@ describe('App, hosted', () => {
 
   it('greets a signed-out visitor with the landing page and leads to sign-in and back', async () => {
     const { user } = renderApp()
-    expect(screen.getByRole('heading', { level: 1, name: 'One set of playlists. Two music services.' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Your playlists, carried across.' })).toBeInTheDocument()
     expect(endpoints.auth.status).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: 'Get started' }))
-    expect(screen.getByRole('heading', { name: 'Sign in to MuSync' })).toBeInTheDocument()
+    await user.click(screen.getAllByRole('button', { name: 'Get started' })[0])
+    expect(screen.getByRole('heading', { name: 'Sign in to Arion' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Back' }))
-    expect(screen.getByRole('button', { name: 'Get started' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Get started' })).not.toHaveLength(0)
   })
 
   it('lets a visitor try the demo without an account', async () => {
@@ -150,7 +150,7 @@ describe('App, hosted', () => {
 
     await user.click(screen.getAllByRole('button', { name: 'Log out' })[0])
 
-    expect(await screen.findByRole('button', { name: 'Get started' })).toBeInTheDocument()
+    expect(await screen.findAllByRole('button', { name: 'Get started' })).not.toHaveLength(0)
     expect(getStoredToken()).toBeNull()
     expect(window.location.hash).toBe('#/')
   })
@@ -186,7 +186,7 @@ describe('App, demo', () => {
 
     expect(screen.queryByRole('button', { name: 'Get started' })).not.toBeInTheDocument()
     const open = screen.getAllByRole('button', { name: 'Open the demo' })
-    expect(open).toHaveLength(2)
+    expect(open).toHaveLength(3)
     await user.click(open[1])
     expect(enterDemo).toHaveBeenCalledTimes(1)
     expect(endpoints.auth.status).not.toHaveBeenCalled()

@@ -1,5 +1,5 @@
 /**
- * An in-browser stand-in for the MuSync API, used in demo mode.
+ * An in-browser stand-in for the Arion API, used in demo mode.
  *
  * It exposes the same `endpoints` shape as src/api.js and returns the same
  * response bodies as backend/api/routes.py, so every screen can be explored
@@ -328,7 +328,7 @@ export function createDemoApi({ now = () => Date.now() } = {}) {
   }
 
   const endpoints = {
-    health: () => reply({ status: 'ok', service: 'MuSync 2.0 (demo)' }),
+    health: () => reply({ status: 'ok', service: 'Arion 2.0 (demo)' }),
 
     auth: {
       register: ({ username }) => reply({ token: 'demo', user_id: 'demo_user', username }),

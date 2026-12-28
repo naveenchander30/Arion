@@ -101,7 +101,7 @@ describe('Review queue', () => {
     expect(card).toHaveTextContent('in Late Night Drive')
     expect(card).toHaveTextContent('The Lanterns · Live at Red Rocks')
     expect(card).toHaveTextContent('ISRC XXLT02400311')
-    expect(card).toHaveTextContent('The closest result is not certain: 64 s longer. MuSync only adds on its own at 86% or higher.')
+    expect(card).toHaveTextContent('The closest result is not certain: 64 s longer. Arion only adds on its own at 86% or higher.')
     expect(card).toHaveTextContent('Closest on YouTube Music')
 
     const candidates = within(card).getAllByRole('listitem')
@@ -217,7 +217,7 @@ describe('Review queue', () => {
     expect(queue.getByRole('button', { name: /Paper Planets/ })).toHaveAttribute('aria-current', 'true')
 
     await user.click(queue.getByRole('button', { name: /Kaleido/ }))
-    expect(deciding('Kaleido (feat. Ines Maro)')).toHaveTextContent('MuSync only adds on its own at 86%')
+    expect(deciding('Kaleido (feat. Ines Maro)')).toHaveTextContent('Arion only adds on its own at 86%')
     expect(queue.getByRole('button', { name: /Kaleido/ })).toHaveAttribute('aria-current', 'true')
 
     await user.click(screen.getByRole('button', { name: /Skip for now/ }))

@@ -9,6 +9,8 @@ export default {
   content: ["./index.html", "./src/**/*.{js,jsx}"],
   darkMode: "class",
   theme: {
+    // Hard edges everywhere; only true circles (dots, status) are round.
+    borderRadius: { none: "0", DEFAULT: "0", full: "9999px" },
     extend: {
       colors: {
         canvas: token("canvas"),
@@ -37,18 +39,12 @@ export default {
         success: token("success"),
         warning: token("warning"),
         danger: token("danger"),
-        chart: {
-          1: token("chart-1"),
-          2: token("chart-2"),
-          3: token("chart-3"),
-          4: token("chart-4"),
-        },
-        spotify: "#1ED760",
-        ytmusic: "#FF0033",
+        // The one full-bleed coral screen, the same in both themes.
+        flood: { DEFAULT: "#FF5C7A", fg: "#1B0510" },
       },
       fontFamily: {
         sans: [
-          '"Geist Variable"',
+          '"Archivo Variable"',
           "ui-sans-serif",
           "system-ui",
           "-apple-system",
@@ -56,6 +52,7 @@ export default {
           "Roboto",
           "sans-serif",
         ],
+        serif: ['"STIX Two Text"', "Georgia", "serif"],
         mono: [
           '"Geist Mono Variable"',
           "ui-monospace",
@@ -67,10 +64,6 @@ export default {
       },
       fontSize: {
         "2xs": ["0.6875rem", { lineHeight: "1rem" }], // 11px, labels only
-      },
-      boxShadow: {
-        card: "var(--shadow-card)",
-        pop: "var(--shadow-pop)",
       },
       keyframes: {
         "fade-up": {
@@ -93,10 +86,6 @@ export default {
           "0%": { transform: "scale(1)", opacity: "0.55" },
           "100%": { transform: "scale(2.6)", opacity: "0" },
         },
-        indeterminate: {
-          "0%": { transform: "translateX(-100%)" },
-          "100%": { transform: "translateX(350%)" },
-        },
       },
       animation: {
         "fade-up": "fade-up 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both",
@@ -104,7 +93,6 @@ export default {
         "scale-in": "scale-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both",
         shimmer: "shimmer 1.6s linear infinite",
         "pulse-ring": "pulse-ring 1.8s cubic-bezier(0.2, 0.6, 0.4, 1) infinite",
-        indeterminate: "indeterminate 1.4s ease-in-out infinite",
       },
     },
   },

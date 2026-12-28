@@ -19,7 +19,7 @@ export default class ErrorBoundary extends Component {
   }
 
   componentDidCatch(error, info) {
-    console.error('MuSync crashed while rendering', error, info?.componentStack)
+    console.error('Arion crashed while rendering', error, info?.componentStack)
   }
 
   render() {
@@ -27,13 +27,13 @@ export default class ErrorBoundary extends Component {
     if (!error) return this.props.children
 
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas px-6 py-16 text-center text-fg">
+      <div className="flex min-h-dvh flex-col items-start justify-center bg-canvas px-6 py-16 sm:px-[12vw] text-fg">
         <Logo markClassName="h-9 w-9" withText={false} />
-        <h1 className="mt-6 text-[22px] font-semibold tracking-tight">Something broke on this screen</h1>
-        <p className="mt-2 max-w-md text-sm text-fg-muted">
+        <h1 className="mt-6 display text-[40px]">Something broke on this screen</h1>
+        <p className="mt-4 max-w-md font-serif text-lg text-fg-muted">
           Your syncs and schedules are safe on the server; this is a display problem. Reloading usually clears it.
         </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
+        <div className="mt-6 flex flex-wrap gap-2">
           <Button variant="primary" onClick={() => window.location.reload()}>
             Reload
           </Button>
@@ -49,7 +49,7 @@ export default class ErrorBoundary extends Component {
         </div>
         <details className="mt-8 w-full max-w-md text-left">
           <summary className="cursor-pointer text-[13px] text-fg-subtle">Details for a bug report</summary>
-          <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-surface-2 p-3 font-mono text-xs text-fg-muted">
+          <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words border-[1.5px] border-line-strong bg-surface-2 p-3 font-mono text-xs text-fg-muted">
             {String(error?.message || error)}
           </pre>
           <a

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import LandingPage from '../components/LandingPage'
 import { renderWithProviders } from './utils'
 
-const REPO = 'https://github.com/naveenchander30/MuSync'
+const REPO = 'https://github.com/naveenchander30/arion'
 
 function renderLanding(props = {}) {
   const onGetStarted = vi.fn()
@@ -16,9 +16,9 @@ describe('Landing page', () => {
   it('leads a hosted visitor to sign-up, with the demo as the second option', async () => {
     const { user, onGetStarted, onTryDemo } = renderLanding({ mode: 'hosted' })
 
-    await user.click(screen.getByRole('button', { name: 'Get started' }))
+    for (const button of screen.getAllByRole('button', { name: 'Get started' })) await user.click(button)
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
-    expect(onGetStarted).toHaveBeenCalledTimes(2)
+    expect(onGetStarted).toHaveBeenCalledTimes(3)
 
     await user.click(screen.getByRole('button', { name: 'Try the demo' }))
     expect(onTryDemo).toHaveBeenCalledTimes(1)
@@ -28,7 +28,7 @@ describe('Landing page', () => {
     const { user, onGetStarted, onTryDemo } = renderLanding({ mode: 'demo' })
 
     for (const button of screen.getAllByRole('button', { name: 'Open the demo' })) await user.click(button)
-    expect(onTryDemo).toHaveBeenCalledTimes(2)
+    expect(onTryDemo).toHaveBeenCalledTimes(3)
     expect(onGetStarted).not.toHaveBeenCalled()
     expect(screen.queryByRole('button', { name: /Get started|Sign in/ })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'View the source' })).toHaveAttribute('href', REPO)
@@ -41,6 +41,17 @@ describe('Landing page', () => {
     expect(screen.getByRole('heading', { name: 'Below 86%, it waits for you' })).toBeInTheDocument()
     expect(screen.getByText(/the score cannot pass 60%/)).toBeInTheDocument()
     expect(screen.getByText(/From 78% up to 86%, the two covers are compared/)).toBeInTheDocument()
+  })
+
+  it('lets a visitor weigh the sample results, none of which reaches the bar', async () => {
+    const { user } = renderLanding()
+    const results = within(screen.getByRole('radiogroup', { name: 'Search results' }))
+    expect(results.getByRole('radio', { name: /Paper Planets \(Live\)/ })).toBeChecked()
+    expect(screen.getByText('84%')).toBeInTheDocument()
+
+    await user.click(results.getByRole('radio', { name: /Acoustic Cover/ }))
+    expect(screen.getByText('52%')).toBeInTheDocument()
+    expect(screen.getByText(/Different version: acoustic, cover\. Different artist\./)).toHaveTextContent('Not added. Arion asks you.')
   })
 
   it('answers the first questions, including what it will not do', () => {

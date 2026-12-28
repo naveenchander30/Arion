@@ -11,7 +11,7 @@ const actual = await vi.importActual('../api')
 
 export const { getStoredToken, getStoredUserId, getStoredUsername, setStoredAuth, consumeAuthRedirect, errorMessage } = actual
 
-export const API_BASE = 'http://musync.test'
+export const API_BASE = 'http://arion.test'
 
 // `let` so a test can flip the mode; importers see the change (live bindings).
 export let IS_HOSTED = false
@@ -31,6 +31,7 @@ export const endpoints = {
     register: vi.fn(),
     login: vi.fn(),
     status: vi.fn(),
+    providers: vi.fn(),
     googleLogin: vi.fn(),
     githubLogin: vi.fn(),
   },
@@ -115,6 +116,7 @@ export function resetApiMock() {
   setMode()
   serve()
   endpoints.health.mockImplementation(() => ok({ status: 'ok' }))
+  endpoints.auth.providers.mockImplementation(() => ok({ google: true, github: true }))
   for (const write of [
     endpoints.auth.register,
     endpoints.auth.login,

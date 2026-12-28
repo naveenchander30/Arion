@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, Music2 } from 'lucide-react'
 import { cn } from '../lib/cn'
 import { confidenceLevel } from '../lib/format'
-import { serviceName } from '../lib/constants'
+import { AUTO_MATCH_THRESHOLD, serviceName } from '../lib/constants'
 
 /** Simplified service glyphs, used only to say which library something belongs to. */
 export function ServiceIcon({ service, className = 'h-5 w-5', title }) {
@@ -63,7 +63,7 @@ export function Direction({ source, target, compact = false, short = false, clas
 }
 
 /** Cover image with a quiet placeholder when there is no art or it fails to load. */
-export function AlbumArt({ src, alt = '', className = 'h-12 w-12', rounded = 'rounded-lg' }) {
+export function AlbumArt({ src, alt = '', className = 'h-12 w-12' }) {
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
@@ -73,7 +73,7 @@ export function AlbumArt({ src, alt = '', className = 'h-12 w-12', rounded = 'ro
   if (!src || failed) {
     return (
       <div
-        className={cn('flex shrink-0 items-center justify-center border border-line bg-surface-2 text-fg-subtle', rounded, className)}
+        className={cn('flex shrink-0 items-center justify-center border border-line bg-surface-2 text-fg-subtle', className)}
         role={alt ? 'img' : undefined}
         aria-label={alt || undefined}
       >
@@ -89,7 +89,7 @@ export function AlbumArt({ src, alt = '', className = 'h-12 w-12', rounded = 'ro
       loading="lazy"
       decoding="async"
       onError={() => setFailed(true)}
-      className={cn('shrink-0 bg-surface-2 object-cover', rounded, className)}
+      className={cn('shrink-0 bg-surface-2 object-cover', className)}
     />
   )
 }
@@ -106,13 +106,15 @@ export function Confidence({ score, className }) {
   const percent = Math.round(value * 100)
   const meta = CONFIDENCE[confidenceLevel(value)]
   return (
-    <div className={cn('w-[92px] shrink-0', className)} title={`Match score ${percent}%`}>
+    <div className={cn('w-[116px] shrink-0', className)} title={`Match score ${percent}%`}>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs text-fg-subtle">{meta.label}</span>
-        <span className="tnum font-mono text-[13px] font-medium text-fg">{percent}%</span>
+        <span className="text-sm text-fg-muted">{meta.label}</span>
+        <span className="tnum text-[17px] font-extrabold tracking-tight text-fg">{percent}%</span>
       </div>
-      <div className={cn('mt-1.5 h-1 overflow-hidden rounded-full', meta.track)} aria-hidden="true">
-        <div className={cn('h-full rounded-full', meta.bar)} style={{ width: `${percent}%` }} />
+      <div className={cn('relative mt-1.5 h-1.5', meta.track)} aria-hidden="true">
+        <div className={cn('h-full', meta.bar)} style={{ width: `${percent}%` }} />
+        {/* The score at which Arion adds a song without asking. */}
+        <span className="absolute -inset-y-1 w-0.5 bg-fg" style={{ left: `${AUTO_MATCH_THRESHOLD * 100}%` }} />
       </div>
     </div>
   )

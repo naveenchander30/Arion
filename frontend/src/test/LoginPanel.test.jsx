@@ -15,6 +15,7 @@ function renderLogin(props = {}) {
 describe('Sign in', () => {
   beforeEach(() => {
     resetApiMock()
+    endpoints.auth.providers.mockResolvedValue({ data: { google: true, github: true } })
   })
 
   it('asks for both fields before contacting the server', async () => {
@@ -100,7 +101,7 @@ describe('Sign in', () => {
     expect(screen.queryByText('Enter your username.')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Sign in' }))
-    expect(screen.getByRole('heading', { name: 'Sign in to MuSync' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Sign in to Arion' })).toBeInTheDocument()
   })
 
   it.each([
@@ -108,12 +109,27 @@ describe('Sign in', () => {
     ['Continue with GitHub', 'github'],
   ])('%s hands over to the provider', async (label, provider) => {
     const { user } = renderLogin()
-    await user.click(screen.getByRole('button', { name: label }))
+    await user.click(await screen.findByRole('button', { name: label }))
 
     expect(loginWithProvider).toHaveBeenCalledWith(provider)
     // The page is about to leave; nothing else should be clickable.
     expect(screen.getByRole('button', { name: label })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled()
+  })
+
+  it('offers only the providers the server has keys for', async () => {
+    endpoints.auth.providers.mockResolvedValue({ data: { google: false, github: true } })
+    renderLogin()
+    expect(await screen.findByRole('button', { name: 'Continue with GitHub' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Continue with Google' })).not.toBeInTheDocument()
+  })
+
+  it('still signs in with a password when the providers cannot be read', async () => {
+    endpoints.auth.providers.mockRejectedValue(httpError(500, null))
+    renderLogin()
+    await waitFor(() => expect(endpoints.auth.providers).toHaveBeenCalled())
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled()
   })
 
   it('shows a notice such as an expired session, and a way back when there is one', async () => {

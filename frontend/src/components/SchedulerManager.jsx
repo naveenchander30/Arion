@@ -11,7 +11,7 @@ import { Direction } from './brand'
 import { Page } from './layout'
 import Button from './ui/Button'
 import Dialog, { ConfirmDialog } from './ui/Dialog'
-import { Callout, Card, EmptyState, Field, Input, Segmented, Select, Skeleton, Switch } from './ui/primitives'
+import { Callout, EmptyState, Field, Input, Rows, Segmented, Select, Skeleton, Switch } from './ui/primitives'
 import { useToast } from './ui/Toast'
 
 const DEFAULT_INTERVAL = 1440
@@ -64,7 +64,7 @@ function NewScheduleDialog({ open, onClose, onCreated, connections }) {
       open={open}
       onClose={onClose}
       title="New schedule"
-      description="MuSync runs this sync in the background at the pace you choose."
+      description="Arion runs this sync in the background at the pace you choose."
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={saving}>
@@ -95,12 +95,12 @@ function NewScheduleDialog({ open, onClose, onCreated, connections }) {
         </Field>
 
         <div>
-          <p className="mb-1.5 text-[13px] font-medium text-fg">Direction</p>
+          <p className="mb-1.5 text-sm font-bold text-fg">Direction</p>
           <Segmented label="Direction" value={source} onChange={setSource} options={DIRECTION_OPTIONS} className="w-full [&>button]:flex-1 [&>button]:justify-center" />
         </div>
 
         <div>
-          <p className="mb-1.5 text-[13px] font-medium text-fg">How often</p>
+          <p className="mb-1.5 text-sm font-bold text-fg">How often</p>
           <Segmented
             label="How often"
             value={interval}
@@ -108,7 +108,7 @@ function NewScheduleDialog({ open, onClose, onCreated, connections }) {
             options={FREQUENCY_OPTIONS}
             className="w-full [&>button]:flex-1 [&>button]:justify-center"
           />
-          <p className="mt-1.5 text-[13px] text-fg-subtle">{humanizeInterval(interval)}, starting from when you create it.</p>
+          <p className="mt-2 text-sm text-fg-subtle">{humanizeInterval(interval)}, starting from when you create it.</p>
         </div>
 
         {missing.length > 0 && (
@@ -182,16 +182,16 @@ function ScheduleRow({ schedule, now, busy, onToggle, onInterval, onRename, onDe
   const known = SCHEDULE_PRESETS.some((preset) => preset.minutes === schedule.interval_minutes)
 
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
+    <li className="flex flex-wrap items-center gap-x-5 gap-y-4 py-6">
       <Switch checked={schedule.enabled} onChange={onToggle} disabled={busy} label={`${schedule.name} schedule`} />
 
       <div className="min-w-0 flex-1 basis-56">
-        <p className={cn('truncate text-sm font-medium', schedule.enabled ? 'text-fg' : 'text-fg-muted')}>{schedule.name}</p>
-        <Direction source={schedule.source_service} target={schedule.target_service} className="mt-1 text-[13px] text-fg-muted" />
+        <p className={cn('truncate text-xl font-bold tracking-[-0.015em]', schedule.enabled ? 'text-fg' : 'text-fg-muted')}>{schedule.name}</p>
+        <Direction source={schedule.source_service} target={schedule.target_service} className="mt-1.5 max-w-full text-[15px] text-fg-muted" />
       </div>
 
-      <div className="min-w-[132px] text-[13px] sm:text-right">
-        <p className="text-fg-muted">{schedule.enabled ? `Next run ${timeUntil(schedule.next_run, now)}` : 'Paused'}</p>
+      <div className="min-w-[140px] text-[15px] sm:text-right">
+        <p className="font-semibold text-fg">{schedule.enabled ? `Next run ${timeUntil(schedule.next_run, now)}` : 'Paused'}</p>
         <p className="mt-0.5 text-fg-subtle">{schedule.last_run ? `Last ran ${timeAgo(schedule.last_run, now)}` : 'Has not run yet'}</p>
       </div>
 
@@ -202,7 +202,7 @@ function ScheduleRow({ schedule, now, busy, onToggle, onInterval, onRename, onDe
           onChange={(event) => onInterval(Number(event.target.value))}
           disabled={busy}
           aria-label={`How often ${schedule.name} runs`}
-          className="w-[148px]"
+          className="w-[160px]"
         >
           {!known && <option value={schedule.interval_minutes}>{humanizeInterval(schedule.interval_minutes)}</option>}
           {SCHEDULE_PRESETS.map((preset) => (
@@ -292,7 +292,7 @@ export default function SchedulerManager() {
     <Page
       title="Schedules"
       description="Run a sync on a timer, so new tracks carry over without you."
-      width="max-w-[880px]"
+      width="max-w-[1080px]"
       actions={
         schedules.length > 0 && (
           <Button variant="primary" onClick={openCreate}>
@@ -319,34 +319,31 @@ export default function SchedulerManager() {
       )}
 
       {!loaded ? (
-        <Card className="divide-y divide-line" aria-busy="true">
+        <Rows as="div" aria-busy="true">
           {[0, 1].map((key) => (
-            <div key={key} className="flex items-center gap-4 px-5 py-5">
-              <Skeleton className="h-5 w-9 rounded-full" />
+            <div key={key} className="flex items-center gap-4 py-7">
+              <Skeleton className="h-6 w-11" />
               <Skeleton className="h-4 w-48" />
               <Skeleton className="ml-auto h-4 w-28" />
             </div>
           ))}
-        </Card>
+        </Rows>
       ) : schedules.length === 0 ? (
         !loadError && (
-          <Card>
-            <EmptyState
-              icon={CalendarClock}
-              title="No schedules yet"
-              description="Choose a direction and how often. MuSync takes it from there."
-              action={
-                <Button variant="primary" onClick={openCreate}>
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  New schedule
-                </Button>
-              }
-            />
-          </Card>
+          <EmptyState
+            icon={CalendarClock}
+            title="No schedules yet"
+            description="Choose a direction and how often. Arion takes it from there."
+            action={
+              <Button variant="primary" onClick={openCreate}>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                New schedule
+              </Button>
+            }
+          />
         )
       ) : (
-        <Card className="overflow-hidden">
-          <ul className="divide-y divide-line">
+        <Rows>
             {schedules.map((schedule) => (
               <ScheduleRow
                 key={schedule.id}
@@ -361,8 +358,7 @@ export default function SchedulerManager() {
                 onDelete={() => setDeleting(schedule)}
               />
             ))}
-          </ul>
-        </Card>
+        </Rows>
       )}
 
       <NewScheduleDialog

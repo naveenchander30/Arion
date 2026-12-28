@@ -1,33 +1,36 @@
-import { ArrowLeft, FlaskConical } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { exitDemo } from '../api'
 import { cn } from '../lib/cn'
 import { REPO_URL } from '../lib/constants'
 import { Link } from '../lib/router'
 import Logo from './Logo'
-import { NAV_ITEMS, ThemeToggle } from './Sidebar'
+import { NAV_ITEMS, ThemeToggle } from './TopNav'
+
+/** The column every page shares, so titles stay put as you move around. */
+export const COLUMN = 'mx-auto w-full max-w-[1280px] px-4 sm:px-6 lg:px-10'
 
 /**
- * Standard page frame: title row, optional actions, content.
- * Every page shares the same outer column, so the title sits in the same place
- * as you move around; `width` narrows the content inside it for reading-width pages.
+ * Standard page frame: title, optional actions, content. `width` narrows the
+ * content for reading; `quiet` shrinks the title for a page that opens with a
+ * statement of its own.
  */
-export function Page({ title, description, actions, back, width = 'max-w-none', children }) {
+export function Page({ title, description, actions, back, width = 'max-w-none', quiet = false, children }) {
   return (
-    <div className="mx-auto w-full max-w-[1080px] animate-fade-up px-4 pb-28 pt-6 sm:px-6 md:px-10 md:pb-16 md:pt-10">
+    <div className={cn(COLUMN, 'animate-fade-up pb-28 pt-8 md:pb-20', quiet ? 'md:pt-10' : 'md:pt-14')}>
       <div className={width}>
         {back && (
           <Link
             to={back.to}
-            className="mb-4 inline-flex items-center gap-1.5 rounded-md text-[13px] font-medium text-fg-muted transition-colors hover:text-fg"
+            className="mb-5 inline-flex items-center gap-1.5 text-sm font-semibold text-fg-muted transition-colors hover:text-fg"
           >
-            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             {back.label}
           </Link>
         )}
-        <header className="mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <header className={cn('flex flex-wrap items-end justify-between gap-x-6 gap-y-5', quiet ? 'mb-4' : 'mb-9 md:mb-12')}>
           <div className="min-w-0">
-            <h1 className="text-[22px] font-semibold leading-tight tracking-tight text-fg sm:text-2xl">{title}</h1>
-            {description && <p className="mt-1.5 max-w-2xl text-sm text-fg-muted">{description}</p>}
+            <h1 className={quiet ? 'font-serif text-lg italic text-fg-subtle' : 'display text-[40px] text-fg md:text-[56px]'}>{title}</h1>
+            {description && <div className="mt-3 max-w-2xl text-pretty font-serif text-lg leading-snug text-fg-muted md:text-xl">{description}</div>}
           </div>
           {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
         </header>
@@ -37,13 +40,10 @@ export function Page({ title, description, actions, back, width = 'max-w-none', 
   )
 }
 
-export function SectionHeading({ title, description, action, className }) {
+export function SectionHeading({ title, action, className }) {
   return (
-    <div className={cn('mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-2', className)}>
-      <div className="min-w-0">
-        <h2 className="text-[15px] font-semibold tracking-tight text-fg">{title}</h2>
-        {description && <p className="mt-0.5 text-[13px] text-fg-muted">{description}</p>}
-      </div>
+    <div className={cn('mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-3', className)}>
+      <h2 className="text-xl font-extrabold tracking-[-0.02em] text-fg">{title}</h2>
       {action}
     </div>
   )
@@ -52,36 +52,35 @@ export function SectionHeading({ title, description, action, className }) {
 /** Shown across the top of the app while it runs on sample data. */
 export function DemoBanner() {
   return (
-    <div className="flex items-center justify-center gap-x-3 border-b border-accent/20 bg-accent/10 px-4 py-2 text-[13px] text-fg">
-      <span className="inline-flex shrink-0 items-center gap-1.5 font-medium">
-        <FlaskConical className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-        Demo mode
-      </span>
-      <span className="hidden truncate text-fg-muted md:inline">Sample library and a simulated sync. Nothing leaves your browser.</span>
-      <span className="truncate text-fg-muted md:hidden">Sample data only</span>
-      <a
-        href={REPO_URL}
-        target="_blank"
-        rel="noreferrer"
-        className="hidden shrink-0 font-medium text-accent underline-offset-4 hover:underline sm:inline"
-      >
-        Self-host the real thing
-      </a>
-      <button
-        type="button"
-        onClick={exitDemo}
-        className="shrink-0 font-medium text-fg-muted underline-offset-4 hover:text-fg hover:underline"
-      >
-        Exit demo
-      </button>
+    <div className="bg-accent text-sm text-accent-fg">
+      <div className={cn(COLUMN, 'flex items-center gap-x-4 py-2')}>
+        <span className="shrink-0 font-bold">Demo mode</span>
+        <span className="hidden truncate md:inline">Sample library and a simulated sync. Nothing leaves your browser.</span>
+        <span className="truncate md:hidden">Sample data only</span>
+        <a
+          href={REPO_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="ml-auto hidden shrink-0 font-bold underline underline-offset-4 focus-visible:outline-current sm:inline"
+        >
+          Self-host the real thing
+        </a>
+        <button
+          type="button"
+          onClick={exitDemo}
+          className="ml-auto shrink-0 font-bold underline underline-offset-4 focus-visible:outline-current sm:ml-0"
+        >
+          Exit demo
+        </button>
+      </div>
     </div>
   )
 }
 
 export function MobileTopBar() {
   return (
-    <div className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-canvas px-4 md:hidden">
-      <Link to="/" aria-label="MuSync home" className="rounded-md">
+    <div className="flex h-14 shrink-0 items-center justify-between border-b-[1.5px] border-fg bg-canvas px-4 md:hidden">
+      <Link to="/" aria-label="Arion home">
         <Logo markClassName="h-6 w-6" />
       </Link>
       <ThemeToggle />
@@ -93,7 +92,7 @@ export function MobileNav({ currentPage, reviewCount = 0 }) {
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 border-t-[1.5px] border-fg bg-canvas pb-[env(safe-area-inset-bottom)] md:hidden"
     >
       <ul className="mx-auto flex max-w-md items-stretch justify-between px-2">
         {NAV_ITEMS.map((item) => {
@@ -105,14 +104,14 @@ export function MobileNav({ currentPage, reviewCount = 0 }) {
                 to={item.to}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'relative flex h-14 flex-col items-center justify-center gap-1 rounded-lg text-2xs font-medium transition-colors',
-                  active ? 'text-fg' : 'text-fg-subtle hover:text-fg-muted',
+                  'relative flex h-[60px] flex-col items-center justify-center gap-1 text-xs font-semibold transition-colors',
+                  active ? 'text-fg before:absolute before:inset-x-2 before:-top-[1.5px] before:h-1 before:bg-accent' : 'text-fg-subtle',
                 )}
               >
-                <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                <Icon className="h-5 w-5" aria-hidden="true" />
                 {item.label}
                 {item.name === 'review' && reviewCount > 0 && (
-                  <span className="absolute right-[calc(50%-18px)] top-2 h-2 w-2 rounded-full bg-warning ring-2 ring-canvas" aria-hidden="true" />
+                  <span className="absolute right-[calc(50%-18px)] top-2.5 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-canvas" aria-hidden="true" />
                 )}
               </Link>
             </li>
