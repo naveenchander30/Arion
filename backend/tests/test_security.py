@@ -9,6 +9,7 @@ import jwt
 import pytest
 
 from backend import config
+from backend.auth import throttle
 from backend.auth.routes import make_connect_ticket
 from backend.database import FailedTrack, ScheduledJob, SyncJob, User, db
 
@@ -18,6 +19,7 @@ def hosted(app, monkeypatch):
     monkeypatch.setattr('backend.auth.auth_middleware.HOSTED_MODE', True)
     monkeypatch.setattr('backend.auth.routes.HOSTED_MODE', True)
     monkeypatch.setattr(config, 'ALLOW_YTMUSIC_BROWSER_LOGIN', False)
+    monkeypatch.setattr('backend.auth.routes.login_throttle', throttle.LoginThrottle())
     return app.test_client()
 
 
@@ -152,3 +154,42 @@ def test_hosted_mode_refuses_to_start_with_default_secrets(missing, tmp_path):
     settings = {**os.environ, 'HOSTED_MODE': 'true', missing: ''}
     result = subprocess.run([sys.executable, '-c', 'import backend.config'], env=settings, capture_output=True, text=True)
     assert result.returncode != 0 and missing in result.stderr
+
+
+def test_connecting_spotify_without_an_app_leads_to_the_settings(client, monkeypatch):
+    from backend.auth.token_manager import TokenManager
+    monkeypatch.setattr(TokenManager, 'get_spotify_credentials', staticmethod(lambda user_id: ('', '')))
+    response = client.get('/auth/spotify/login', base_url='http://127.0.0.1:5001')
+    assert response.headers['Location'].endswith('/?auth=spotify_setup')
+
+
+def test_guessing_a_password_is_stopped_for_that_name_only(hosted, alice, mallory):
+    def sign_in(name, password):
+        return hosted.post('/auth/login', json={'username': name, 'password': password}).status_code
+
+    assert [sign_in('alice', f'guess-{n}') for n in range(throttle.MAX_FAILURES)] == [401] * throttle.MAX_FAILURES
+    assert sign_in('ALICE', 'another') == 429
+    assert sign_in('alice', 'long-enough') == 429  # even the right one, or guessing would still pay off
+    assert sign_in('mallory', 'long-enough') == 200
+
+
+def test_a_successful_sign_in_clears_the_count(hosted, alice):
+    for _ in range(2):
+        for n in range(throttle.MAX_FAILURES - 1):
+            hosted.post('/auth/login', json={'username': 'alice', 'password': f'guess-{n}'})
+        assert hosted.post('/auth/login', json={'username': 'alice', 'password': 'long-enough'}).status_code == 200
+
+
+def test_processes_share_the_count_through_redis():
+    address = os.getenv('TEST_REDIS_URL')
+    if not address:
+        pytest.skip('TEST_REDIS_URL is not set')
+    import redis
+    one, other = (throttle.LoginThrottle(redis.from_url(address)) for _ in range(2))
+    one.reset('shared')
+    for _ in range(throttle.MAX_FAILURES):
+        one.record_failure('shared')
+    assert other.is_blocked('shared')
+    assert 0 < one.redis.ttl(one._key('shared')) <= throttle.WINDOW_SECONDS
+    other.reset('shared')
+    assert not one.is_blocked('shared')

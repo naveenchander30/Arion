@@ -15,6 +15,8 @@ from backend.config import (
 )
 from backend.utils.url import frontend_url, get_auth_base_url
 from backend.auth.oauth_flows import OAuthFlows
+from backend.auth.throttle import login_throttle
+from backend.auth.token_manager import TokenManager
 from backend.sync.errors import ProviderError
 from backend.database import db, User
 
@@ -73,9 +75,13 @@ def login():
     if not username or not password:
         return jsonify({"error": "Username and password required"}), 400
         
+    if login_throttle.is_blocked(username):
+        return jsonify({"error": "Too many wrong passwords. Try again in 15 minutes."}), 429
     user = User.query.filter_by(username=username).first()
     if not user or not user.check_password(password):
+        login_throttle.record_failure(username)
         return jsonify({"error": "Invalid username or password"}), 401
+    login_throttle.reset(username)
         
     return jsonify({
         "message": "Logged in successfully",
@@ -103,6 +109,8 @@ def spotify_login():
     else:
         user_id = 'default_user'
 
+    if not all(TokenManager.get_spotify_credentials(user_id)):
+        return redirect(frontend_url('/?auth=spotify_setup'))
     session['user_id'] = user_id
     return redirect(OAuthFlows.spotify_login_url(user_id))
 

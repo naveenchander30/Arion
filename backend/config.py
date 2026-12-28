@@ -52,8 +52,8 @@ SPOTIFY_SCOPES = (
 
 # Connecting YouTube Music means handing this server a Google session. That is fine for a server you
 # run yourself and a bad idea for one somebody else runs, so hosted mode has to opt in.
-ALLOW_YTMUSIC_BROWSER_LOGIN = os.getenv(
-    "ALLOW_YTMUSIC_BROWSER_LOGIN", "false" if HOSTED_MODE else "true"
+ALLOW_YTMUSIC_BROWSER_LOGIN = (
+    os.getenv("ALLOW_YTMUSIC_BROWSER_LOGIN") or ("false" if HOSTED_MODE else "true")  # empty means not set
 ).lower() == "true"
 
 # Logging
