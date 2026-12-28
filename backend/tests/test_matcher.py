@@ -1,164 +1,101 @@
 import pytest
-from unittest.mock import patch, MagicMock
-from backend.sync.matcher import (
-    normalize_text,
-    extract_version_tags,
-    calculate_artist_similarity,
-    calculate_match_score,
-    find_best_match
-)
+
+from backend.benchmark.__main__ import measure
+from backend.benchmark.cases import CASES
+from backend.sync.cover_art import settle_close_call
+from backend.sync.matcher import ACCEPT_SCORE, Match, compare, normalize, parse_title, rank, review_reason
+from backend.sync.types import Track
 
 
-class TestSuperMatcher:
-    """Test matching algorithm improvements"""
-    
-    def test_normalize_text(self):
-        assert normalize_text("Blinding Lights (Remastered)") == "blinding lights remastered"
-        assert normalize_text("feat. Ariana Grande") == "feat ariana grande"
-        assert normalize_text("Some-hyphenated_track!!") == "some hyphenated_track"
+def song(name, artist='Mira Sol', length=200, track_id='1', **more):
+    return Track(id=track_id, name=name, artists=(artist,), duration_ms=length * 1000, **more)
 
-    def test_extract_version_tags(self):
-        # Test Live
-        clean, tags = extract_version_tags("Blinding Lights (Live at Wembley)")
-        assert clean == "Blinding Lights"
-        assert "live" in tags
-        
-        # Test Remix
-        clean, tags = extract_version_tags("Save Your Tears (Remix) [feat. Ariana Grande]")
-        assert clean == "Save Your Tears"
-        assert "remix" in tags
-        
-        # Test Deluxe & Clean feat
-        clean, tags = extract_version_tags("In Your Eyes - Deluxe feat. Kenny G")
-        assert clean == "In Your Eyes"
-        assert "deluxe" in tags
 
-    def test_calculate_artist_similarity(self):
-        # Exact match
-        assert calculate_artist_similarity(["The Weeknd"], ["The Weeknd"]) == 1.0
-        # Partial match - fuzzy due to name overlap calculation
-        score = calculate_artist_similarity(["The Weeknd", "Ariana Grande"], ["The Weeknd"])
-        assert 0.4 <= score <= 0.7
-        # Mismatch
-        assert calculate_artist_similarity(["The Weeknd"], ["Loi"]) < 0.2
-        # String fallback
-        assert calculate_artist_similarity("The Weeknd", "The Weeknd") == 1.0
+def test_the_labelled_cases():
+    outcome = measure()
+    assert outcome['added_wrong'] == []
+    assert outcome['asked_needlessly'] == []
+    assert len({case[0] for case in CASES}) == len(CASES)
 
-    def test_calculate_match_score_version_penalty(self):
-        query = {
-            'name': "Creep (Live)",
-            'artists': ["Radiohead"],
-            'duration_ms': 240000,
-            'album_name': "Pablo Honey"
-        }
-        
-        # Candidate 1: Creep (Studio version) - Should be penalized
-        studio_candidate = {
-            'name': "Creep",
-            'artists': ["Radiohead"],
-            'duration_ms': 238600,
-            'album_name': "Pablo Honey"
-        }
-        
-        # Candidate 2: Creep (Live version) - Should match better
-        live_candidate = {
-            'name': "Creep (Live at the Hollywood Bowl)",
-            'artists': ["Radiohead"],
-            'duration_ms': 242000,
-            'album_name': "Pablo Honey"
-        }
-        
-        studio_score = calculate_match_score(query, studio_candidate)
-        live_score = calculate_match_score(query, live_candidate)
-        
-        assert live_score > studio_score
-        assert live_score >= 0.85
-        assert studio_score < 0.65  # Heavy penalty due to live vs studio tags
 
-    def test_calculate_match_score_atv_boost(self):
-        query = {
-            'name': "Blinding Lights",
-            'artists': ["The Weeknd"],
-            'duration_ms': 200000,
-            'album_name': "After Hours"
-        }
-        
-        # Let's introduce a slight mismatch (e.g. album name mismatch) so base score < 1.0
-        # ATV (Audio Track Video - official track) - should get boosted
-        atv_candidate = {
-            'name': "Blinding Lights",
-            'artists': ["The Weeknd"],
-            'duration_ms': 200000,
-            'album_name': "Different Album",
-            'videoType': "MUSIC_VIDEO_TYPE_ATV"
-        }
-        
-        # Standard video with same album name mismatch - should not get boosted
-        video_candidate = {
-            'name': "Blinding Lights",
-            'artists': ["The Weeknd"],
-            'duration_ms': 200000,
-            'album_name': "Different Album",
-            'videoType': "MUSIC_VIDEO_TYPE_OMV"
-        }
-        
-        atv_score = calculate_match_score(query, atv_candidate)
-        video_score = calculate_match_score(query, video_candidate)
-        
-        assert atv_score > video_score
+@pytest.mark.parametrize('title, core, versions', [
+    ('Cinder Road - 2011 Remaster', 'cinder road', set()),
+    ('Gravel - Live at Red Hall', 'gravel', {'live'}),
+    ('Gravel (Live) [Acoustic]', 'gravel', {'live', 'acoustic'}),
+    ('Live Forever', 'live forever', set()),
+    ('Undertow (Original Mix)', 'undertow', set()),
+    ('Overtime (feat. Juno Reyes)', 'overtime', set()),
+    ('Seasons (Waiting on You)', 'seasons waiting on you', set()),
+    ('Half-Light', 'half light', set()),
+    ('(Remastered)', 'remastered', set()),
+])
+def test_parse_title(title, core, versions):
+    parsed = parse_title(title)
+    assert (parsed.core, set(parsed.versions)) == (core, versions)
 
-    @patch('backend.sync.matcher.requests.get')
-    def test_calculate_image_hash_similarity(self, mock_get):
+
+def test_normalize_keeps_other_alphabets():
+    assert normalize('Café  “Noir” & Co.') == 'cafe noir and co'
+    assert normalize('夜の灯台') != ''
+    assert normalize('') == normalize(None) == ''
+
+
+def test_reasons_name_the_problem():
+    assert compare(song('Gravel'), song('Gravel (Live)')).reasons[0] == 'Different version: live'
+    assert compare(song('Gravel (Live)'), song('Gravel')).reasons[0] == 'Not the live version'
+    assert compare(song('Gravel'), song('Gravel', length=240)).reasons == ('40 s longer',)
+    assert compare(song('Gravel'), song('Gravel')).reasons == ()
+    assert review_reason([]) == 'Nothing was found'
+
+
+def test_scores_stay_between_zero_and_one():
+    for query in ('Gravel', '', '???'):
+        for candidate in ('Gravel', '', 'Something Else (Live) - Remix'):
+            assert 0 <= compare(song(query, ''), song(candidate, length=0)).score <= 1
+
+
+def test_rank_drops_repeated_results():
+    assert len(rank(song('Gravel'), [song('Gravel'), song('Gravel')])) == 1
+
+
+class TestCoverArt:
+    near = Match(song('Gravel'), 0.82)
+
+    def test_the_same_cover_settles_a_near_miss(self):
+        assert settle_close_call(song('Gravel'), self.near, lambda a, b: 0.95).score == ACCEPT_SCORE
+
+    def test_another_cover_counts_against_it(self):
+        settled = settle_close_call(song('Gravel'), self.near, lambda a, b: 0.3)
+        assert settled.score < self.near.score and settled.reasons == ('Different cover art',)
+
+    def test_an_unavailable_cover_changes_nothing(self):
+        assert settle_close_call(song('Gravel'), self.near, lambda a, b: None) == self.near
+
+    def test_never_rescues_a_wrong_version(self):
+        wrong = Match(song('Gravel (Live)'), 0.82, ('Different version: live',))
+        assert settle_close_call(song('Gravel'), wrong, lambda a, b: pytest.fail('should not look')) == wrong
+
+    def test_compares_real_images(self, monkeypatch):
+        from io import BytesIO
         from PIL import Image
-        import io
-        
-        # Programmatically create valid 8x8 PNG bytes
-        img = Image.new('RGB', (8, 8), color='red')
-        img_bytes = io.BytesIO()
-        img.save(img_bytes, format='PNG')
-        png_data = img_bytes.getvalue()
-        
-        mock_resp1 = MagicMock()
-        mock_resp1.status_code = 200
-        mock_resp1.content = png_data
-        
-        mock_resp2 = MagicMock()
-        mock_resp2.status_code = 200
-        mock_resp2.content = png_data
-        
-        mock_get.side_effect = [mock_resp1, mock_resp2]
-        
-        from backend.sync.matcher import calculate_image_hash_similarity
-        similarity = calculate_image_hash_similarity('https://example.com/img1.png', 'https://example.com/img2.png')
-        assert similarity == 1.0
+        from backend.sync import cover_art
 
-    @patch('backend.sync.matcher.calculate_image_hash_similarity')
-    def test_gray_zone_image_boost(self, mock_hash_sim):
-        query = {
-            'name': "Blinding Lights",
-            'artists': ["The Weeknd", "Ariana Grande"],  # Added second artist to lower base score
-            'duration_ms': 200000,
-            'album_name': "After Hours",
-            'thumbnail_url': "https://example.com/thumb1.jpg"
-        }
-        
-        candidate = {
-            'name': "Blinding Lights",
-            'artists': ["The Weeknd"],
-            'duration_ms': 195000,
-            'album_name': "Other Album",
-            'thumbnail_url': "https://example.com/thumb2.jpg"
-        }
-        
-        mock_hash_sim.return_value = 0.90
-        boosted_score = calculate_match_score(query, candidate)
-        
-        mock_hash_sim.return_value = 0.30
-        penalized_score = calculate_match_score(query, candidate)
-        
-        # Base score is around 0.82. With 0.15 boost, it should cross the 0.90 threshold.
-        # With 0.20 penalty, it should be around 0.62.
-        assert boosted_score > penalized_score
-        assert boosted_score >= 0.90
-        assert penalized_score < 0.70
+        def picture(left, right):
+            image = Image.new('RGB', (64, 64), left)
+            image.paste(right, (32, 0, 64, 64))
+            buffer = BytesIO()
+            image.save(buffer, 'PNG')
+            return buffer.getvalue()
+        images = {'https://a': picture('black', 'white'), 'https://b': picture('#111', '#eee'), 'https://c': picture('white', 'black')}
 
+        class Response:
+            status_code = 200
+        def get(url, timeout):
+            response = Response()
+            response.content = images.get(url, b'not an image')
+            return response
+        monkeypatch.setattr(cover_art.requests, 'get', get)
+        assert cover_art.cover_similarity('https://a', 'https://b') == 1.0
+        assert cover_art.cover_similarity('https://a', 'https://c') == 0.0
+        assert cover_art.cover_similarity('https://a', 'https://broken') is None
+        assert cover_art.cover_similarity('http://a', 'file:///etc/passwd') is None
