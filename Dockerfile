@@ -17,8 +17,8 @@ COPY migrations/ ./migrations/
 COPY scripts/start_prod.sh ./scripts/
 COPY --from=frontend-build /app/frontend/dist ./frontend/dist
 
-RUN useradd --system --no-create-home musync
-USER musync
+RUN useradd --system --no-create-home arion
+USER arion
 
 EXPOSE 5001
 CMD ["./scripts/start_prod.sh", "all"]

@@ -27,7 +27,7 @@ class ContextTask(Task):
             return self.run(*args, **kwargs)
 
 
-celery = Celery('musync', broker=config.CELERY_BROKER_URL, task_cls=ContextTask, include=['backend.tasks'])
+celery = Celery('arion', broker=config.CELERY_BROKER_URL, task_cls=ContextTask, include=['backend.tasks'])
 celery.conf.update(
     # Results live in the database (sync_jobs). A result backend would add a second connection
     # that makes every request wait about 20 seconds when Redis is down.
@@ -39,7 +39,7 @@ celery.conf.update(
     worker_prefetch_multiplier=1,
     task_always_eager=os.getenv('TESTING') == 'true',
     task_eager_propagates=True,
-    beat_schedule={'run-due-schedules': {'task': 'musync.run_due_schedules', 'schedule': 60.0,
+    beat_schedule={'run-due-schedules': {'task': 'arion.run_due_schedules', 'schedule': 60.0,
                                          'options': {'expires': 55}}},
-    beat_schedule_filename=os.getenv('CELERY_BEAT_FILE', '/tmp/musync-beat'),
+    beat_schedule_filename=os.getenv('CELERY_BEAT_FILE', '/tmp/arion-beat'),
 )

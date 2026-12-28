@@ -1,5 +1,5 @@
 #!/bin/bash
-# Start MuSync: start_prod.sh web | worker | all
+# Start Arion: start_prod.sh web | worker | all
 #   web     apply migrations, then serve the API and the web app
 #   worker  run syncs and start scheduled ones
 #   all     both in one container, for hosts that give you only one

@@ -1,7 +1,7 @@
 .PHONY: help up down logs test benchmark clean
 
 help:
-	@echo "make up         build and start MuSync on http://127.0.0.1:5001"
+	@echo "make up         build and start Arion on http://127.0.0.1:5001"
 	@echo "make down       stop it"
 	@echo "make logs       follow the web and worker logs"
 	@echo "make test       run the backend and frontend tests"

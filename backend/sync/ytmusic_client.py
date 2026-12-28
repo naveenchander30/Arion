@@ -2,7 +2,7 @@
 
 Google offers no public API for YouTube Music, and ytmusicapi's OAuth sign-in stopped
 working upstream. What works is what a browser does: send the session cookie. The user copies
-the request headers of one music.youtube.com request and MuSync keeps the few it needs.
+the request headers of one music.youtube.com request and Arion keeps the few it needs.
 """
 import json
 import re

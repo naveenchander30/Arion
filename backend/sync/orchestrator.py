@@ -53,7 +53,7 @@ class SyncOrchestrator:
             self._finish('failed', str(error))
         except Exception:
             logger.exception('Sync %s crashed', self.job.id)
-            self._finish('failed', f'MuSync ran into an unexpected problem. The server log has the details (sync {self.job.id}).')
+            self._finish('failed', f'Arion ran into an unexpected problem. The server log has the details (sync {self.job.id}).')
 
     def _finish(self, status: str, error: str = None):
         db.session.rollback()  # drop whatever half-finished change caused the error
@@ -87,7 +87,7 @@ class SyncOrchestrator:
             try:
                 tracks = self.source.get_tracks(playlist.id)
             except ProviderNotFound:
-                self._note(f'"{playlist.name}" was skipped: {SERVICE_NAMES[job.source_service]} does not let MuSync read it.')
+                self._note(f'"{playlist.name}" was skipped: {SERVICE_NAMES[job.source_service]} does not let Arion read it.')
                 continue
             self._sync_playlist(playlist, tracks, position / len(playlists), 1 / len(playlists))
 

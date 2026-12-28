@@ -260,7 +260,7 @@ class TestWhenThingsGoWrong:
         spotify.playlist('Evening', *both(spotify, ytmusic, 'Tin Roof'))
         job = sync()
         assert (job.status, job.added_tracks) == ('success', 1)
-        assert job.notes == ['"Locked" was skipped: Spotify does not let MuSync read it.']
+        assert job.notes == ['"Locked" was skipped: Spotify does not let Arion read it.']
 
     def test_a_bug_does_not_leak_its_details_to_the_user(self, spotify, ytmusic, monkeypatch):
         def broken():

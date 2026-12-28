@@ -16,12 +16,12 @@ PORT = int(os.getenv("PORT", 5001))
 HOSTED_MODE = os.getenv("HOSTED_MODE", "false").lower() == "true"
 
 # Database
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://postgres:postgres@localhost:5432/musync")
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://postgres:postgres@localhost:5432/arion")
 
 # Authentication
 # The address the browser uses for this server. Spotify accepts http only for 127.0.0.1, not localhost.
 AUTH_BASE_URL = os.getenv("AUTH_BASE_URL", "").rstrip("/")
-# Where the web app is served, if not by this server (for example https://musync.example.com).
+# Where the web app is served, if not by this server (for example https://arion.example.com).
 FRONTEND_URL = os.getenv("FRONTEND_URL", "").rstrip("/")
 # Web origins allowed to call the API from a browser.
 CORS_ORIGINS = [
@@ -65,7 +65,7 @@ _unsafe = [name for name, default in DEFAULT_SECRETS.items() if globals()[name] 
 if _unsafe and HOSTED_MODE:
     raise RuntimeError(f"Hosted mode needs its own {' and '.join(_unsafe)}. Set a long random value for each.")
 if _unsafe:
-    print(f"Warning: {' and '.join(_unsafe)} not set; using a public default. Fine for trying MuSync on your own computer only.")
+    print(f"Warning: {' and '.join(_unsafe)} not set; using a public default. Fine for trying Arion on your own computer only.")
 
 # Celery & Redis
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")

@@ -72,7 +72,7 @@ class SpotifyClient:
                 if attempt < MAX_ATTEMPTS and wait <= MAX_WAIT_SECONDS:
                     time.sleep(wait)
                     continue
-                raise ProviderError(f'Spotify asked MuSync to slow down for {wait} seconds. Try again later.')
+                raise ProviderError(f'Spotify asked Arion to slow down for {wait} seconds. Try again later.')
             if status >= 500 and method == 'GET' and attempt < MAX_ATTEMPTS:
                 time.sleep(attempt)
                 continue

@@ -17,6 +17,7 @@ class TokenEncryptor:
         self._init_fernet(self.resolved_password)
         
     def _init_fernet(self, password: str):
+        # The app's former name. Changing it would make every stored sign-in unreadable.
         salt = b'musync_salt_2024'
         kdf = PBKDF2HMAC(
             algorithm=hashes.SHA256(),
@@ -58,7 +59,7 @@ class TokenEncryptor:
                 return MASTER_PASSWORD
                 
             mount_point = os.getenv("VAULT_MOUNT_POINT", "secret")
-            secret_path = os.getenv("VAULT_SECRET_PATH", "musync")
+            secret_path = os.getenv("VAULT_SECRET_PATH", "arion")
             secret_key = os.getenv("VAULT_SECRET_KEY", "MASTER_PASSWORD")
             
             # Attempt read (KV v2 first, then KV v1)

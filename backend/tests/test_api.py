@@ -12,7 +12,7 @@ def start(client, direction='spotify-to-ytmusic', **body):
 
 class TestHealth:
     def test_health_checks_nothing_else(self, client):
-        assert client.get('/api/health').get_json() == {'status': 'ok', 'service': 'MuSync 2.0'}
+        assert client.get('/api/health').get_json() == {'status': 'ok', 'service': 'Arion 2.0'}
 
     def test_ready_reports_a_missing_queue(self, client):
         response = client.get('/api/ready')

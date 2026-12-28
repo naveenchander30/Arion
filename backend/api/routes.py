@@ -43,7 +43,7 @@ def iso(moment):
 @api_bp.route('/health', methods=['GET'])
 def health():
     """Is this process up? Used to decide whether to restart it, so it checks nothing else."""
-    return jsonify({"status": "ok", "service": "MuSync 2.0"})
+    return jsonify({"status": "ok", "service": "Arion 2.0"})
 
 
 @api_bp.route('/ready', methods=['GET'])
@@ -86,7 +86,7 @@ def spotify_ticket():
 def connect_ytmusic():
     """Connect YouTube Music with request headers copied from the user's browser"""
     if not config.ALLOW_YTMUSIC_BROWSER_LOGIN:
-        return problem("This server does not accept YouTube Music sign-ins. Run your own MuSync to use it.", 403)
+        return problem("This server does not accept YouTube Music sign-ins. Run your own Arion to use it.", 403)
     try:
         headers = parse_browser_headers(str(body().get('headers') or ''))
         user_id = get_current_user_id()

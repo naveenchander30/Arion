@@ -2,7 +2,7 @@
 # Read "Deploy it" in SETUP.md first.
 services:
   - type: web
-    name: musync
+    name: arion
     runtime: docker
     plan: free
     healthCheckPath: /api/ready
@@ -28,10 +28,10 @@ services:
       - key: REDIS_URL
         fromService:
           type: keyvalue
-          name: musync-redis
+          name: arion-redis
           property: connectionString
   - type: keyvalue
-    name: musync-redis
+    name: arion-redis
     plan: free
     ipAllowList: []
     maxmemoryPolicy: noeviction

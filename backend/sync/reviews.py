@@ -67,7 +67,7 @@ def _target_playlist(review: FailedTrack, client) -> str:
     if backward and backward.source_playlist_id in playlists:
         return backward.source_playlist_id
 
-    name = review.playlist_name or 'MuSync'
+    name = review.playlist_name or 'Arion'
     found = next((p.id for p in playlists.values() if p.name.strip().casefold() == name.strip().casefold()), None)
     playlist_id = found or client.create_playlist(name)
     if review.source_playlist_id:

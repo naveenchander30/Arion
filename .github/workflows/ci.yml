@@ -42,7 +42,7 @@ jobs:
       - name: Matcher benchmark (fails if a wrong track would be added)
         run: python -m backend.benchmark
       - name: Known vulnerabilities
-        # The ignored one needs ImageMath, which MuSync does not use. No fixed Pillow exists yet.
+        # The ignored one needs ImageMath, which Arion does not use. No fixed Pillow exists yet.
         run: pip-audit -r backend/requirements.txt --ignore-vuln CVE-2026-137940
 
   frontend:

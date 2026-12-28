@@ -9,7 +9,7 @@ def init_db(app):
     """Initialize database connection"""
     app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get(
         'DATABASE_URL',
-        'postgresql+psycopg://postgres:postgres@localhost:5432/musync'
+        'postgresql+psycopg://postgres:postgres@localhost:5432/arion'
     )
     app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
     
