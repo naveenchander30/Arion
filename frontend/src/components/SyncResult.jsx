@@ -142,7 +142,7 @@ function PreviewPlaylist({ entry }) {
                 {track.title} <span className="text-fg-subtle">{track.artists}</span>
               </span>
               <span className={cn('shrink-0', track.action === 'add' ? 'text-success' : 'text-warning')}>
-                {track.action === 'add' ? 'Add' : track.reason || 'Review'}
+                {track.action === 'add' ? 'Add' : track.reason ? `Review: ${track.reason}` : 'Review'}
               </span>
             </li>
           ))}

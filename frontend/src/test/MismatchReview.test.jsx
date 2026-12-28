@@ -101,7 +101,7 @@ describe('Review queue', () => {
     expect(card).toHaveTextContent('in Late Night Drive')
     expect(card).toHaveTextContent('The Lanterns · Live at Red Rocks')
     expect(card).toHaveTextContent('ISRC XXLT02400311')
-    expect(card).toHaveTextContent('64 s longer. MuSync only adds on its own at 86% or higher.')
+    expect(card).toHaveTextContent('The closest result is not certain: 64 s longer. MuSync only adds on its own at 86% or higher.')
     expect(card).toHaveTextContent('Closest on YouTube Music')
 
     const candidates = within(card).getAllByRole('listitem')

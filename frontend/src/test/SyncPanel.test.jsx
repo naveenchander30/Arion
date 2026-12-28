@@ -117,7 +117,7 @@ describe('Sync', () => {
     expect(result).toHaveTextContent('2 to add · 1 to review · 40 already there')
     expect(result).toHaveTextContent('Nothing has been changed.')
     expect(result).toHaveTextContent('"Old" was skipped.')
-    expect(result).toHaveTextContent('Kaleido Orbit Youth39 s longer')
+    expect(result).toHaveTextContent('Kaleido Orbit YouthReview: 39 s longer')
     expect(result).toHaveTextContent('and 1 more')
     expect(within(result).queryByRole('link')).not.toBeInTheDocument()
 

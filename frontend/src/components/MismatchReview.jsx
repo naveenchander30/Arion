@@ -487,6 +487,7 @@ function ReviewQueue({ jobId }) {
                   </Callout>
                 ) : (
                   <p className="mt-4 text-[13px] text-fg-subtle">
+                    {candidates.length > 0 && 'The closest result is not certain: '}
                     <span className="font-medium text-fg-muted">{selected.reason}.</span>
                     {candidates.length > 0 && ` MuSync only adds on its own at ${threshold}% or higher.`}
                   </p>

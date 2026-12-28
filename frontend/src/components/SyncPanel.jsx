@@ -196,7 +196,8 @@ export default function SyncPanel() {
         {busy ? (
           !stalled && (
             <p className="text-center text-[13px] text-fg-subtle">
-              It keeps running if you leave this page. Cancelling keeps what it already added.
+              It keeps running if you leave this page.{' '}
+              {activeJob.dry_run ? 'A preview changes nothing.' : 'Cancelling keeps what it already added.'}
             </p>
           )
         ) : (
