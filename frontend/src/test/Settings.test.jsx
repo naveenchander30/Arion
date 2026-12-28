@@ -242,7 +242,7 @@ describe('Settings', () => {
       expect(screen.getByText('2.0.0')).toBeInTheDocument()
       expect(screen.getByText('http://arion.test')).toBeInTheDocument()
       expect(screen.getByText('GPL-3.0')).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', 'https://github.com/naveenchander30/arion')
+      expect(screen.getByRole('link', { name: 'GitHub' })).toHaveAttribute('href', 'https://github.com/naveenchander30/Arion')
     })
 
     it('says plainly that the demo saves nothing', () => {

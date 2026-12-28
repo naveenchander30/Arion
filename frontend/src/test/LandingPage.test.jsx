@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import LandingPage from '../components/LandingPage'
 import { renderWithProviders } from './utils'
 
-const REPO = 'https://github.com/naveenchander30/arion'
+const REPO = 'https://github.com/naveenchander30/Arion'
 
 function renderLanding(props = {}) {
   const onGetStarted = vi.fn()

@@ -40,6 +40,6 @@ describe('ErrorBoundary', () => {
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Back to overview' })).toBeInTheDocument()
     expect(screen.getByText('Cannot read properties of undefined')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Report it on GitHub' })).toHaveAttribute('href', 'https://github.com/naveenchander30/arion/issues')
+    expect(screen.getByRole('link', { name: 'Report it on GitHub' })).toHaveAttribute('href', 'https://github.com/naveenchander30/Arion/issues')
   })
 })
