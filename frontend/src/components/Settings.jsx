@@ -1,0 +1,363 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Check, Copy, ExternalLink, LogOut, Monitor, Moon, Sun, TriangleAlert } from 'lucide-react'
+import { API_BASE, endpoints, errorMessage, IS_DEMO, spotifyRedirectUri } from '../api'
+import { useAppData } from '../lib/appData'
+import { APP_VERSION, REPO_URL, SERVICE_IDS, serviceName } from '../lib/constants'
+import { useTheme } from '../lib/theme'
+import { useConnect } from '../lib/useConnect'
+import { GitHubIcon, ServiceIcon } from './brand'
+import { Page } from './layout'
+import Button from './ui/Button'
+import { ConfirmDialog } from './ui/Dialog'
+import { Callout, Card, Dot, Field, Input, Segmented, Skeleton } from './ui/primitives'
+import { useToast } from './ui/Toast'
+
+const SPOTIFY_DASHBOARD_URL = 'https://developer.spotify.com/dashboard'
+
+function Section({ title, description, children }) {
+  return (
+    <section className="grid gap-x-10 gap-y-4 py-8 first:pt-0 md:grid-cols-[240px_minmax(0,1fr)]">
+      <div>
+        <h2 className="text-[15px] font-semibold tracking-tight text-fg">{title}</h2>
+        {description && <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">{description}</p>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  )
+}
+
+function Connections() {
+  const { connections, connectionsLoaded } = useAppData()
+  const { connect, pending } = useConnect()
+
+  return (
+    <Card className="divide-y divide-line">
+      {SERVICE_IDS.map((service) => {
+        const connected = connections[service]
+        return (
+          <div key={service} className="flex items-center gap-3.5 px-4 py-3.5">
+            <ServiceIcon service={service} className="h-8 w-8" title="" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-fg">{serviceName(service)}</p>
+              {!connectionsLoaded ? (
+                <Skeleton className="mt-1.5 h-3 w-20" />
+              ) : (
+                <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-fg-muted">
+                  <Dot tone={connected ? 'success' : 'neutral'} />
+                  {connected ? 'Connected' : 'Not connected'}
+                </p>
+              )}
+            </div>
+            {connectionsLoaded && (
+              <Button
+                variant={connected ? 'ghost' : 'secondary'}
+                size="sm"
+                onClick={() => connect(service)}
+                loading={pending === service}
+                aria-label={`${connected ? 'Reconnect' : 'Connect'} ${serviceName(service)}`}
+              >
+                {connected ? 'Reconnect' : 'Connect'}
+              </Button>
+            )}
+          </div>
+        )
+      })}
+    </Card>
+  )
+}
+
+function CopyField({ label, value, hint }) {
+  const [copied, setCopied] = useState(false)
+  const timer = useRef(null)
+
+  useEffect(() => () => clearTimeout(timer.current), [])
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(true)
+      clearTimeout(timer.current)
+      timer.current = setTimeout(() => setCopied(false), 1800)
+    } catch {
+      // Clipboard access can be refused; the field is selectable as a fallback.
+    }
+  }
+
+  return (
+    <div>
+      <p className="mb-1.5 text-[13px] font-medium text-fg">{label}</p>
+      <div className="flex items-start gap-2">
+        <code className="min-h-9 min-w-0 flex-1 select-all break-all rounded-lg border border-line bg-surface-2/60 px-3 py-2 font-mono text-[13px] leading-5 text-fg">
+          {value}
+        </code>
+        <Button variant="secondary" onClick={copy} aria-label={`Copy ${label.toLowerCase()}`}>
+          {copied ? <Check className="h-4 w-4 text-success" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+          {copied ? 'Copied' : 'Copy'}
+        </Button>
+      </div>
+      {hint && <p className="mt-1.5 text-[13px] text-fg-subtle">{hint}</p>}
+    </div>
+  )
+}
+
+/** Bring-your-own Spotify developer app (client ID and secret). */
+function SpotifyKeys() {
+  const toast = useToast()
+  const [status, setStatus] = useState('loading') // loading | ready | error
+  const [loadError, setLoadError] = useState(null)
+  const [saved, setSaved] = useState({ clientId: '', hasSecret: false })
+  const [clientId, setClientId] = useState('')
+  const [secret, setSecret] = useState('')
+  const [errors, setErrors] = useState({})
+  const [saving, setSaving] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const [removing, setRemoving] = useState(false)
+
+  const load = useCallback(async () => {
+    try {
+      const { data } = await endpoints.settings.getSpotify()
+      const next = { clientId: data?.spotify_client_id || '', hasSecret: Boolean(data?.has_spotify_client_secret) }
+      setSaved(next)
+      setClientId(next.clientId)
+      setSecret('')
+      setStatus('ready')
+    } catch (error) {
+      setLoadError(errorMessage(error, 'Could not load your Spotify app settings.'))
+      setStatus('error')
+    }
+  }, [])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  const usingOwn = Boolean(saved.clientId && saved.hasSecret)
+
+  const save = async (event) => {
+    event.preventDefault()
+    // The server clears both values if either is missing, so insist on both.
+    const nextErrors = {}
+    if (!clientId.trim()) nextErrors.clientId = 'Enter the client ID.'
+    if (!secret.trim()) nextErrors.secret = usingOwn ? 'Enter the secret again to save changes.' : 'Enter the client secret.'
+    setErrors(nextErrors)
+    if (Object.keys(nextErrors).length) return
+
+    setSaving(true)
+    try {
+      await endpoints.settings.saveSpotify({ spotify_client_id: clientId.trim(), spotify_client_secret: secret.trim() })
+      await load()
+      toast.success('Spotify app saved', 'Reconnect Spotify so the new keys take effect.')
+    } catch (error) {
+      toast.error('Could not save your Spotify app', errorMessage(error))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const remove = async () => {
+    setRemoving(true)
+    try {
+      await endpoints.settings.saveSpotify({ spotify_client_id: '', spotify_client_secret: '' })
+      await load()
+      setConfirmRemove(false)
+      toast.success('Spotify app removed', "MuSync is back on the server's default keys.")
+    } catch (error) {
+      toast.error('Could not remove your Spotify app', errorMessage(error))
+    } finally {
+      setRemoving(false)
+    }
+  }
+
+  if (status === 'loading') {
+    return (
+      <Card className="space-y-4 p-4" aria-busy="true">
+        <Skeleton className="h-9 w-full" />
+        <Skeleton className="h-9 w-full" />
+        <Skeleton className="h-9 w-2/3" />
+      </Card>
+    )
+  }
+
+  if (status === 'error') {
+    return (
+      <Callout
+        tone="danger"
+        icon={TriangleAlert}
+        title="Could not load your Spotify app settings"
+        action={
+          <Button variant="secondary" size="sm" onClick={load}>
+            Try again
+          </Button>
+        }
+      >
+        {loadError}
+      </Callout>
+    )
+  }
+
+  return (
+    <>
+      <Card className="p-4 sm:p-5">
+        <div className="mb-5 flex items-center gap-2 text-[13px]">
+          <Dot tone={usingOwn ? 'success' : 'neutral'} />
+          <span className="text-fg-muted">{usingOwn ? 'Using your own Spotify app.' : "Using the server's default Spotify app."}</span>
+        </div>
+
+        <div className="space-y-5">
+          <CopyField
+            label="Redirect URI"
+            value={spotifyRedirectUri()}
+            hint="Add this exact address under Redirect URIs in your Spotify app."
+          />
+
+          <form onSubmit={save} noValidate className="space-y-5">
+            <Field label="Client ID" error={errors.clientId}>
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  mono
+                  value={clientId}
+                  onChange={(event) => setClientId(event.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              )}
+            </Field>
+            <Field
+              label="Client secret"
+              error={errors.secret}
+              hint={usingOwn ? 'A secret is saved. It is stored encrypted and never shown again.' : 'Stored encrypted. It is never shown again.'}
+            >
+              {(fieldProps) => (
+                <Input
+                  {...fieldProps}
+                  mono
+                  type="password"
+                  value={secret}
+                  onChange={(event) => setSecret(event.target.value)}
+                  placeholder={usingOwn ? '••••••••••••••••' : ''}
+                  autoComplete="new-password"
+                  spellCheck={false}
+                />
+              )}
+            </Field>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Button variant="ghost" size="sm" href={SPOTIFY_DASHBOARD_URL} target="_blank" rel="noreferrer">
+                Open the Spotify dashboard
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+              <div className="flex gap-2">
+                {usingOwn && (
+                  <Button variant="ghost" onClick={() => setConfirmRemove(true)} disabled={saving}>
+                    Remove
+                  </Button>
+                )}
+                <Button variant="primary" type="submit" loading={saving}>
+                  Save
+                </Button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </Card>
+
+      <ConfirmDialog
+        open={confirmRemove}
+        onCancel={() => setConfirmRemove(false)}
+        onConfirm={remove}
+        busy={removing}
+        title="Remove your Spotify app?"
+        description="MuSync goes back to the server's default keys. You will need to reconnect Spotify."
+        confirmLabel="Remove"
+      />
+    </>
+  )
+}
+
+const THEME_OPTIONS = [
+  { value: 'dark', label: 'Dark', icon: <Moon className="h-3.5 w-3.5" aria-hidden="true" /> },
+  { value: 'light', label: 'Light', icon: <Sun className="h-3.5 w-3.5" aria-hidden="true" /> },
+  { value: 'system', label: 'System', icon: <Monitor className="h-3.5 w-3.5" aria-hidden="true" /> },
+]
+
+function Fact({ label, children }) {
+  return (
+    <div className="flex items-baseline justify-between gap-6 px-4 py-3">
+      <dt className="shrink-0 text-[13px] text-fg-muted">{label}</dt>
+      <dd className="min-w-0 truncate text-right text-[13px] text-fg">{children}</dd>
+    </div>
+  )
+}
+
+export default function Settings({ username, canLogOut = false, onLogout }) {
+  const { theme, setTheme } = useTheme()
+
+  return (
+    <Page title="Settings" width="max-w-[880px]">
+      <div className="divide-y divide-line">
+        <Section
+          title="Connections"
+          description="MuSync signs in through each service and keeps an encrypted token. It never sees your password."
+        >
+          <Connections />
+        </Section>
+
+        <Section
+          title="Spotify app"
+          description="Spotify limits each developer app to a handful of invited users, so MuSync can use an app that you own. Create one in the Spotify dashboard, then paste its keys here."
+        >
+          <SpotifyKeys />
+        </Section>
+
+        <Section title="Appearance" description="Dark by default. System follows your device.">
+          <Segmented label="Theme" value={theme} onChange={setTheme} options={THEME_OPTIONS} />
+        </Section>
+
+        <Section title="Account">
+          <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+            {IS_DEMO ? (
+              <p className="text-[13px] text-fg-muted">You are exploring the demo. Nothing here is saved to a server.</p>
+            ) : canLogOut ? (
+              <>
+                <p className="min-w-0 truncate text-[13px] text-fg-muted">
+                  Signed in as <span className="font-medium text-fg">{username || 'your account'}</span>
+                </p>
+                <Button variant="secondary" size="sm" onClick={onLogout}>
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  Log out
+                </Button>
+              </>
+            ) : (
+              <p className="text-[13px] text-fg-muted">Self-hosted, single user. There is no account to sign in to.</p>
+            )}
+          </Card>
+        </Section>
+
+        <Section title="About">
+          <Card>
+            <dl className="divide-y divide-line">
+              <Fact label="Version">
+                <span className="tnum font-mono">{APP_VERSION}</span>
+              </Fact>
+              <Fact label="Server">
+                {IS_DEMO ? 'Simulated in your browser' : <span className="font-mono">{API_BASE || window.location.origin}</span>}
+              </Fact>
+              <Fact label="License">GPL-3.0</Fact>
+              <Fact label="Source">
+                <a
+                  href={REPO_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 font-medium text-fg underline-offset-4 hover:underline"
+                >
+                  <GitHubIcon className="h-3.5 w-3.5" />
+                  GitHub
+                </a>
+              </Fact>
+            </dl>
+          </Card>
+        </Section>
+      </div>
+    </Page>
+  )
+}
