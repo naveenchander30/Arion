@@ -1,34 +1,17 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-env/
-venv/
-ENV/
-.venv
-
-# Secrets
+.git
+.github
 .env
-tokens.json
-credentials.json
-client.json
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Node
-frontend/node_modules/
-frontend/dist/
-frontend/.vite/
-
-# Docker
+.env.*
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/node_modules
+frontend/dist
+frontend/cypress
+backend/tests
+docs
+logs
 *.log
+*.md
+venv
+.venv
