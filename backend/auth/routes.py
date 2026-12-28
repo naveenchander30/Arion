@@ -1,17 +1,26 @@
-from flask import Blueprint, request, jsonify, redirect, session, current_app
-import secrets
 import datetime
+import logging
+import secrets
+from urllib.parse import urlencode
+
 import jwt
+import requests
+from flask import Blueprint, jsonify, redirect, request, session
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 from backend.config import (
     SECRET_KEY, HOSTED_MODE,
     GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET,
     GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET
 )
-from backend.utils.url import get_auth_base_url
+from backend.utils.url import frontend_url, get_auth_base_url
 from backend.auth.oauth_flows import OAuthFlows
-from backend.auth.token_manager import TokenManager
+from backend.sync.errors import ProviderError
 from backend.database import db, User
+
+logger = logging.getLogger(__name__)
+
+MIN_PASSWORD_LENGTH = 8
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/auth')
 
@@ -22,12 +31,16 @@ def register():
     if not HOSTED_MODE:
         return jsonify({"error": "Registration only available in hosted mode"}), 400
         
-    data = request.get_json()
-    username = data.get('username')
-    password = data.get('password')
+    data = request.get_json(silent=True) or {}
+    username = str(data.get('username') or '').strip()
+    password = str(data.get('password') or '')
     
     if not username or not password:
         return jsonify({"error": "Username and password required"}), 400
+    if len(password) < MIN_PASSWORD_LENGTH:
+        return jsonify({"error": f"Use a password of at least {MIN_PASSWORD_LENGTH} characters"}), 400
+    if len(username) > 255:
+        return jsonify({"error": "That username is too long"}), 400
         
     # Check if username exists
     if User.query.filter_by(username=username).first():
@@ -39,15 +52,9 @@ def register():
     db.session.add(user)
     db.session.commit()
     
-    # Generate JWT
-    token = jwt.encode({
-        'user_id': user.id,
-        'exp': datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)
-    }, SECRET_KEY, algorithm='HS256')
-    
     return jsonify({
         "message": "User registered successfully",
-        "token": token,
+        "token": _session_token(user),
         "user_id": user.id,
         "username": user.username
     }), 201
@@ -59,9 +66,9 @@ def login():
     if not HOSTED_MODE:
         return jsonify({"error": "Login only available in hosted mode"}), 400
         
-    data = request.get_json()
-    username = data.get('username')
-    password = data.get('password')
+    data = request.get_json(silent=True) or {}
+    username = str(data.get('username') or '').strip()
+    password = str(data.get('password') or '')
     
     if not username or not password:
         return jsonify({"error": "Username and password required"}), 400
@@ -70,15 +77,9 @@ def login():
     if not user or not user.check_password(password):
         return jsonify({"error": "Invalid username or password"}), 401
         
-    # Generate JWT
-    token = jwt.encode({
-        'user_id': user.id,
-        'exp': datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)
-    }, SECRET_KEY, algorithm='HS256')
-    
     return jsonify({
         "message": "Logged in successfully",
-        "token": token,
+        "token": _session_token(user),
         "user_id": user.id,
         "username": user.username
     })
@@ -86,97 +87,78 @@ def login():
 
 @auth_bp.route('/spotify/login', methods=['GET'])
 def spotify_login():
-    """Initiate Spotify OAuth flow"""
-    user_id = request.args.get('user_id')
-    if not user_id:
-        return jsonify({"error": "user_id required"}), 400
-    
-    # Get or create user
-    user = User.query.get(user_id)
-    if not user:
-        user = User(id=user_id, username=f"user_{user_id[:8]}")
-        db.session.add(user)
-        db.session.commit()
-    
+    """Send the browser to Spotify to approve access"""
+    # The callback must land on the same host the session cookie was set for, and Spotify accepts
+    # 127.0.0.1 but not localhost, so move to the configured address before starting.
+    base_url = get_auth_base_url()
+    if request.host_url.rstrip('/') != base_url and 'moved' not in request.args:
+        return redirect(f"{base_url}/auth/spotify/login?{urlencode({**request.args, 'moved': 1})}")
+
+    if HOSTED_MODE:
+        # A page load cannot carry the Authorization header, so the app first asks the API for a
+        # short-lived ticket. Trusting a user_id from the address would let anyone link accounts.
+        user_id = read_connect_ticket(request.args.get('ticket', ''))
+        if not user_id:
+            return jsonify({"error": "This link has expired. Go back and press Connect again."}), 400
+    else:
+        user_id = 'default_user'
+
     session['user_id'] = user_id
-    
-    login_url = OAuthFlows.spotify_login_url(user_id)
-    return redirect(login_url)
+    return redirect(OAuthFlows.spotify_login_url(user_id))
 
 
 @auth_bp.route('/spotify/callback', methods=['GET'])
 def spotify_callback():
     """Handle Spotify OAuth callback"""
-    code = request.args.get('code')
-    state = request.args.get('state')
     user_id = session.get('user_id')
-    
-    if not code or not state or not user_id:
-        return jsonify({"error": "Missing required parameters"}), 400
-    
+    if request.args.get('error') or not user_id:
+        return redirect(frontend_url('/?auth=spotify_failed'))
     try:
-        OAuthFlows.handle_spotify_callback(code, state, user_id)
-        return redirect(f"/dashboard?auth=spotify_success&user_id={user_id}")
-    except ValueError as e:
-        return jsonify({"error": str(e)}), 400
-    except Exception as e:
-        return jsonify({"error": f"Authentication failed: {str(e)}"}), 500
+        OAuthFlows.handle_spotify_callback(request.args.get('code'), request.args.get('state'), user_id)
+    except (ValueError, KeyError, ProviderError, requests.RequestException) as error:
+        logger.warning('Connecting Spotify failed: %s', error)
+        return redirect(frontend_url('/?auth=spotify_failed'))
+    return redirect(frontend_url('/?auth=spotify_success'))
 
 
-@auth_bp.route('/ytmusic/login', methods=['GET'])
-def ytmusic_login():
-    """Initiate YouTube Music OAuth flow"""
-    user_id = request.args.get('user_id')
-    if not user_id:
-        return jsonify({"error": "user_id required"}), 400
-    
-    # Get or create user
-    user = User.query.get(user_id)
+def make_connect_ticket(user_id: str) -> str:
+    return _tickets().dumps(user_id)
+
+
+def read_connect_ticket(ticket: str) -> str | None:
+    try:
+        return _tickets().loads(ticket, max_age=60)
+    except BadSignature:  # also raised for an expired ticket
+        return None
+
+
+def _tickets() -> URLSafeTimedSerializer:
+    return URLSafeTimedSerializer(SECRET_KEY, salt='connect-spotify')
+
+
+def _find_or_create(user_id: str, username: str) -> User:
+    user = db.session.get(User, user_id)
     if not user:
-        user = User(id=user_id, username=f"user_{user_id[:8]}")
+        # Someone may have registered this name with a password; that is a different account.
+        if not username or User.query.filter_by(username=username).first():
+            username = f'{username or "user"} ({user_id})'
+        user = User(id=user_id, username=username)
         db.session.add(user)
         db.session.commit()
-    
-    session['user_id'] = user_id
-    
-    login_url = OAuthFlows.ytmusic_login_url()
-    return redirect(login_url)
+    return user
 
 
-@auth_bp.route('/ytmusic/callback', methods=['GET'])
-def ytmusic_callback():
-    """Handle YouTube Music OAuth callback"""
-    authorization_response = request.url
-    state = request.args.get('state')
-    user_id = session.get('user_id')
-    
-    if not state or not user_id:
-        return jsonify({"error": "Missing required parameters"}), 400
-    
-    try:
-        OAuthFlows.handle_ytmusic_callback(authorization_response, state, user_id)
-        return redirect(f"/dashboard?auth=ytmusic_success&user_id={user_id}")
-    except ValueError as e:
-        return jsonify({"error": str(e)}), 400
-    except Exception as e:
-        return jsonify({"error": f"Authentication failed: {str(e)}"}), 500
+def _session_token(user: User) -> str:
+    return jwt.encode({
+        'user_id': user.id,
+        'exp': datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)
+    }, SECRET_KEY, algorithm='HS256')
 
 
-@auth_bp.route('/status', methods=['GET'])
-def auth_status():
-    """Get authentication status for a user"""
-    user_id = request.args.get('user_id')
-    if not user_id:
-        return jsonify({"error": "user_id required"}), 400
-    
-    spotify_valid = TokenManager.is_token_valid(user_id, 'spotify')
-    ytmusic_valid = TokenManager.is_token_valid(user_id, 'ytmusic')
-    
-    return jsonify({
-        "user_id": user_id,
-        "spotify": spotify_valid,
-        "ytmusic": ytmusic_valid
-    })
+def _signed_in(user: User):
+    """Hand the session to the web app in the URL fragment, which browsers never send to a server."""
+    return redirect(frontend_url('/#' + urlencode(
+        {'token': _session_token(user), 'user_id': user.id, 'username': user.username})))
 
 
 @auth_bp.route('/login/google', methods=['GET'])
@@ -219,7 +201,7 @@ def google_login_saas():
 def google_callback_saas():
     """Handle SaaS Google Login callback"""
     state = request.args.get('state')
-    if not state or state != session.get('oauth_login_state'):
+    if not state or state != session.pop('oauth_login_state', None):
         return jsonify({"error": "Invalid OAuth state"}), 400
         
     base_url = get_auth_base_url()
@@ -244,10 +226,10 @@ def google_callback_saas():
     flow.fetch_token(authorization_response=request.url)
     credentials = flow.credentials
     
-    import requests
     resp = requests.get(
         "https://www.googleapis.com/oauth2/v3/userinfo",
-        headers={"Authorization": f"Bearer {credentials.token}"}
+        headers={"Authorization": f"Bearer {credentials.token}"},
+        timeout=30
     )
     if not resp.ok:
         return jsonify({"error": "Failed to fetch user info from Google"}), 500
@@ -257,19 +239,9 @@ def google_callback_saas():
     email = user_info.get('email')
     
     # Find or create user
-    user = User.query.get(google_id)
-    if not user:
-        user = User(id=google_id, username=email)
-        db.session.add(user)
-        db.session.commit()
+    user = _find_or_create(google_id, email)
         
-    # Generate JWT
-    token = jwt.encode({
-        'user_id': user.id,
-        'exp': datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)
-    }, SECRET_KEY, algorithm='HS256')
-    
-    return redirect(f"/?token={token}&user_id={user.id}&username={user.username}")
+    return _signed_in(user)
 
 
 @auth_bp.route('/login/github', methods=['GET'])
@@ -282,7 +254,6 @@ def github_login_saas():
     session['oauth_login_state'] = state
     
     base_url = get_auth_base_url()
-    from urllib.parse import urlencode
     params = {
         "client_id": GITHUB_CLIENT_ID,
         "redirect_uri": f"{base_url}/auth/callback/github",
@@ -298,11 +269,10 @@ def github_callback_saas():
     code = request.args.get('code')
     state = request.args.get('state')
     
-    if not state or state != session.get('oauth_login_state'):
+    if not state or state != session.pop('oauth_login_state', None):
         return jsonify({"error": "Invalid OAuth state"}), 400
         
     base_url = get_auth_base_url()
-    import requests
     resp = requests.post(
         "https://github.com/login/oauth/access_token",
         headers={"Accept": "application/json"},
@@ -311,7 +281,8 @@ def github_callback_saas():
             "client_secret": GITHUB_CLIENT_SECRET,
             "code": code,
             "redirect_uri": f"{base_url}/auth/callback/github"
-        }
+        },
+        timeout=30
     )
     if not resp.ok:
         return jsonify({"error": "GitHub token exchange failed"}), 500
@@ -326,7 +297,8 @@ def github_callback_saas():
         headers={
             "Authorization": f"token {access_token}",
             "User-Agent": "MuSync-App"
-        }
+        },
+        timeout=30
     )
     if not user_resp.ok:
         return jsonify({"error": "Failed to fetch GitHub profile"}), 500
@@ -342,7 +314,8 @@ def github_callback_saas():
             headers={
                 "Authorization": f"token {access_token}",
                 "User-Agent": "MuSync-App"
-            }
+            },
+            timeout=30
         )
         if emails_resp.ok:
             emails = emails_resp.json()
@@ -353,16 +326,6 @@ def github_callback_saas():
     username = email or username
     
     # Find or create user
-    user = User.query.get(github_id)
-    if not user:
-        user = User(id=github_id, username=username)
-        db.session.add(user)
-        db.session.commit()
+    user = _find_or_create(github_id, username)
         
-    # Generate JWT
-    token = jwt.encode({
-        'user_id': user.id,
-        'exp': datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)
-    }, SECRET_KEY, algorithm='HS256')
-    
-    return redirect(f"/?token={token}&user_id={user.id}&username={user.username}")
+    return _signed_in(user)

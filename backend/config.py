@@ -9,7 +9,6 @@ load_dotenv()
 # Base paths
 BASE_DIR = Path(__file__).resolve().parent.parent
 LOG_DIR = BASE_DIR / "logs"
-LOG_DIR.mkdir(exist_ok=True)
 
 # Application
 DEBUG = os.getenv("FLASK_ENV", "production") != "production"
@@ -20,7 +19,18 @@ HOSTED_MODE = os.getenv("HOSTED_MODE", "false").lower() == "true"
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://postgres:postgres@localhost:5432/musync")
 
 # Authentication
-AUTH_BASE_URL = os.getenv("AUTH_BASE_URL", "http://localhost:5001")
+# The address the browser uses for this server. Spotify accepts http only for 127.0.0.1, not localhost.
+AUTH_BASE_URL = os.getenv("AUTH_BASE_URL", "").rstrip("/")
+# Where the web app is served, if not by this server (for example https://musync.example.com).
+FRONTEND_URL = os.getenv("FRONTEND_URL", "").rstrip("/")
+# Web origins allowed to call the API from a browser.
+CORS_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv("CORS_ORIGINS", "" if HOSTED_MODE else "http://localhost:3000,http://127.0.0.1:3000").split(",")
+    if origin.strip()
+]
+if FRONTEND_URL:
+    CORS_ORIGINS.append(FRONTEND_URL)
 SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "")
 SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "")
 GOOGLE_OAUTH_CLIENT_ID = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "")
@@ -40,31 +50,23 @@ SPOTIFY_SCOPES = (
     "user-read-private user-read-email"
 )
 
-YT_SCOPES = [
-    "https://www.googleapis.com/auth/youtube",
-    "https://www.googleapis.com/auth/youtube.force-ssl"
-]
-
-# Rate Limiting
-API_RATE_LIMIT_REQUESTS = int(os.getenv("API_RATE_LIMIT_REQUESTS", 100))
-API_RATE_LIMIT_PERIOD_SECONDS = int(os.getenv("API_RATE_LIMIT_PERIOD_SECONDS", 60))
-
-# Performance
-BATCH_PROCESS_SIZE = int(os.getenv("BATCH_PROCESS_SIZE", 20))
-MAX_CONCURRENT_WORKERS = int(os.getenv("MAX_CONCURRENT_WORKERS", 5))
+# Connecting YouTube Music means handing this server a Google session. That is fine for a server you
+# run yourself and a bad idea for one somebody else runs, so hosted mode has to opt in.
+ALLOW_YTMUSIC_BROWSER_LOGIN = os.getenv(
+    "ALLOW_YTMUSIC_BROWSER_LOGIN", "false" if HOSTED_MODE else "true"
+).lower() == "true"
 
 # Logging
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
 # Validation
-if not SPOTIFY_CLIENT_ID:
-    print("⚠ Warning: SPOTIFY_CLIENT_ID not set")
-if not SPOTIFY_CLIENT_SECRET:
-    print("⚠ Warning: SPOTIFY_CLIENT_SECRET not set")
-if MASTER_PASSWORD == "change_me_in_production":
-    print("⚠ Warning: MASTER_PASSWORD not set (using default)")
+DEFAULT_SECRETS = {"MASTER_PASSWORD": "change_me_in_production", "SECRET_KEY": "dev-secret-key-change-in-production"}
+_unsafe = [name for name, default in DEFAULT_SECRETS.items() if globals()[name] in (default, "")]
+if _unsafe and HOSTED_MODE:
+    raise RuntimeError(f"Hosted mode needs its own {' and '.join(_unsafe)}. Set a long random value for each.")
+if _unsafe:
+    print(f"Warning: {' and '.join(_unsafe)} not set; using a public default. Fine for trying MuSync on your own computer only.")
 
 # Celery & Redis
-CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")
-CELERY_RESULT_BACKEND = os.getenv("CELERY_RESULT_BACKEND", "redis://localhost:6379/0")
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL", REDIS_URL)

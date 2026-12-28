@@ -1,97 +1,71 @@
-import time
+import logging
 import threading
+import time
+import uuid
+
+import redis
+
 from backend import config
 
-try:
-    import redis
-    redis_client = redis.from_url(config.REDIS_URL)
-    redis_client.ping()
-    HAS_REDIS = True
-except Exception:
-    HAS_REDIS = False
+logger = logging.getLogger(__name__)
+
+# Checking and counting must be one step, or two workers can both take the last free place.
+# Returns 0 when the call may go ahead, otherwise how many milliseconds to wait.
+TAKE_PLACE = """
+local now, period = tonumber(ARGV[1]), tonumber(ARGV[2])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], 0, now - period)
+if redis.call('ZCARD', KEYS[1]) < tonumber(ARGV[3]) then
+  redis.call('ZADD', KEYS[1], now, ARGV[4])
+  redis.call('PEXPIRE', KEYS[1], period)
+  return 0
+end
+return period - (now - tonumber(redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')[2]))
+"""
 
 
 class RateLimiter:
-    """Thread-safe and process-safe rate limiter supporting both Redis and In-Memory modes"""
-    
-    def __init__(self, max_calls: int = 100, period_seconds: int = 60, name: str = 'default'):
+    """At most `max_calls` in any `period_seconds`, shared by all workers through Redis.
+
+    Without Redis it counts within this process only.
+    """
+
+    def __init__(self, max_calls: int = 100, period_seconds: int = 60, name: str = 'default', client=None):
         self.max_calls = max_calls
         self.period = period_seconds
-        self.name = name
         self.redis_key = f"rate_limit:{name}"
-        
-        # In-memory fallback fields
+        self.redis = client
         self.calls = []
         self.lock = threading.Lock()
-    
-    def _wait_if_needed_redis(self):
-        """Coordinated sliding window rate limiter using Redis sorted sets"""
-        while True:
-            now = time.time()
-            clear_before = now - self.period
-            
-            # Start Redis transaction
-            pipe = redis_client.pipeline()
-            pipe.zremrangebyscore(self.redis_key, 0, clear_before)
-            pipe.zcard(self.redis_key)
-            _, count = pipe.execute()
-            
-            if count < self.max_calls:
-                redis_client.zadd(self.redis_key, {str(now): now})
-                return
-            
-            # Find the oldest call timestamp in the window
-            oldest_calls = redis_client.zrange(self.redis_key, 0, 0, withscores=True)
-            if oldest_calls:
-                oldest_score = oldest_calls[0][1]
-                wait_time = self.period - (now - oldest_score) + 0.1
-            else:
-                wait_time = 0.1
-                
-            if wait_time > 0:
-                time.sleep(wait_time)
 
-    def _wait_if_needed_memory(self):
-        """Thread-safe local in-memory sliding window rate limiter"""
-        while True:
-            with self.lock:
-                now = time.time()
-                self.calls = [t for t in self.calls if now - t < self.period]
-                
-                if len(self.calls) < self.max_calls:
-                    self.calls.append(now)
-                    return
-                
-                oldest_call = min(self.calls)
-                wait_time = self.period - (now - oldest_call) + 0.1
-            
-            if wait_time > 0:
-                time.sleep(wait_time)
-                
+    @classmethod
+    def shared(cls, max_calls: int, name: str):
+        client = redis.from_url(config.REDIS_URL, socket_connect_timeout=2, socket_timeout=5)
+        return cls(max_calls=max_calls, period_seconds=60, name=name, client=client)
+
     def wait_if_needed(self):
-        """Wait if rate limit reached, routing dynamically to Redis or local memory fallback"""
-        if HAS_REDIS:
-            try:
-                self._wait_if_needed_redis()
+        """Return when a call may be made, and count it"""
+        while True:
+            wait = self._try_redis() if self.redis else self._try_memory()
+            if wait <= 0:
                 return
-            except Exception:
-                pass
-        self._wait_if_needed_memory()
-    
-    def _register_call_redis(self):
-        now = time.time()
-        redis_client.zadd(self.redis_key, {str(now): now})
+            time.sleep(wait + 0.05)
 
-    def _register_call_memory(self):
+    def _try_redis(self) -> float:
+        try:
+            wait = self.redis.eval(TAKE_PLACE, 1, self.redis_key, int(time.time() * 1000),
+                                   self.period * 1000, self.max_calls, uuid.uuid4().hex)
+            return int(wait) / 1000
+        except redis.RedisError as error:
+            logger.warning('Rate limits are now per process: Redis is unreachable (%s)', error)
+            self.redis = None
+            return self._try_memory()
+
+    def _try_memory(self) -> float:
         with self.lock:
-            self.calls.append(time.time())
+            now = time.time()
+            self.calls = [t for t in self.calls if now - t < self.period]
+            if len(self.calls) < self.max_calls:
+                self.calls.append(now)
+                return 0
+            return self.period - (now - self.calls[0])
 
-    def register_call(self):
-        """Register a call for rate limiting"""
-        if HAS_REDIS:
-            try:
-                self._register_call_redis()
-                return
-            except Exception:
-                pass
-        self._register_call_memory()

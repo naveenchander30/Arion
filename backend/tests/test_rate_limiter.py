@@ -1,108 +1,62 @@
-import pytest
-import time
+import os
 import threading
+import time
+import uuid
+
+import pytest
+import redis
+
 from backend.sync.rate_limiter import RateLimiter
 
 
-class TestRateLimiter:
-    """Test rate limiter functionality"""
-    
-    def test_allows_calls_within_limit(self):
-        limiter = RateLimiter(max_calls=10, period_seconds=60)
-        
-        for i in range(10):
-            limiter.wait_if_needed()
-        
-        assert len(limiter.calls) == 10
-    
-    def test_blocks_when_limit_reached(self):
-        limiter = RateLimiter(max_calls=5, period_seconds=1)
-        
-        for i in range(5):
-            limiter.wait_if_needed()
-        
-        # Next call should wait
-        start = time.time()
-        limiter.wait_if_needed()
-        elapsed = time.time() - start
-        
-        # Should have waited approximately 1 second
-        assert elapsed >= 0.9
-    
-    def test_resets_after_period(self):
-        limiter = RateLimiter(max_calls=5, period_seconds=1)
-        
-        for i in range(5):
-            limiter.wait_if_needed()
-        
-        # Wait for period to expire
-        time.sleep(1.1)
-        
-        # Should allow new calls immediately
-        start = time.time()
-        limiter.wait_if_needed()
-        elapsed = time.time() - start
-        
-        assert elapsed < 0.1
-    
-    def test_register_call(self):
-        limiter = RateLimiter(max_calls=10, period_seconds=60)
-        
-        assert len(limiter.calls) == 0
-        limiter.register_call()
-        assert len(limiter.calls) == 1
-    
-    def test_thread_safety(self):
-        limiter = RateLimiter(max_calls=100, period_seconds=60)
-        threads = []
-        
-        def make_call():
-            for _ in range(10):
-                limiter.wait_if_needed()
-        
-        # Create 10 threads, each making 10 calls
-        for _ in range(10):
-            t = threading.Thread(target=make_call)
-            threads.append(t)
-            t.start()
-        
-        for t in threads:
-            t.join()
-        
-        # Should have exactly 100 calls registered
-        assert len(limiter.calls) == 100
-    
-    def test_old_calls_are_cleaned(self):
-        limiter = RateLimiter(max_calls=5, period_seconds=1)
-        
-        # Make 5 calls
-        for i in range(5):
-            limiter.register_call()
-        
-        # Wait for period to expire
-        time.sleep(1.1)
-        
-        # Make another call - should clean old calls
-        limiter.wait_if_needed()
-        
-        # Only the new call should remain
-        assert len(limiter.calls) == 1
+@pytest.fixture(params=['memory', 'redis'])
+def make_limiter(request):
+    if request.param == 'memory':
+        return lambda calls, period: RateLimiter(calls, period)
+    address = os.getenv('TEST_REDIS_URL')
+    if not address:
+        pytest.skip('TEST_REDIS_URL is not set')
+    name = uuid.uuid4().hex
+    # A new client each time: what they share is Redis, like two worker processes.
+    return lambda calls, period: RateLimiter(calls, period, name=name, client=redis.from_url(address))
 
 
-class TestRateLimiterNoRecursion:
-    """Test that rate limiter doesn't use recursion"""
-    
-    def test_no_stack_overflow(self):
-        """Test that rate limiter handles long waits without stack overflow"""
-        limiter = RateLimiter(max_calls=1, period_seconds=1)
-        
-        # Make one call
+def test_lets_calls_through_up_to_the_limit_then_waits(make_limiter):
+    limiter = make_limiter(5, 1)
+    start = time.time()
+    for _ in range(5):
         limiter.wait_if_needed()
-        
-        # Next call should wait without recursion issues
-        start = time.time()
-        limiter.wait_if_needed()
-        elapsed = time.time() - start
-        
-        # Should wait approximately 1 second
-        assert elapsed >= 0.9
+    assert time.time() - start < 0.5
+    limiter.wait_if_needed()
+    assert time.time() - start >= 0.95
+
+
+def test_threads_never_exceed_the_limit(make_limiter):
+    limiter, times = make_limiter(20, 1), []
+
+    def work():
+        for _ in range(5):
+            limiter.wait_if_needed()
+            times.append(time.time())
+    threads = [threading.Thread(target=work) for _ in range(8)]
+    [t.start() for t in threads], [t.join() for t in threads]
+    times.sort()
+    assert len(times) == 40
+    assert times[20] - times[0] >= 0.9
+
+
+def test_two_workers_share_one_limit():
+    address = os.getenv('TEST_REDIS_URL')
+    if not address:
+        pytest.skip('TEST_REDIS_URL is not set')
+    name = uuid.uuid4().hex
+    first, second = (RateLimiter(2, 1, name, redis.from_url(address)) for _ in range(2))
+    start = time.time()
+    first.wait_if_needed(), second.wait_if_needed(), first.wait_if_needed()
+    assert time.time() - start >= 0.95
+
+
+def test_carries_on_without_redis():
+    limiter = RateLimiter.shared(5, 'test')
+    limiter.wait_if_needed()
+    assert limiter.redis is None and len(limiter.calls) == 1
