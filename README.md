@@ -7,76 +7,71 @@
 
 # Arion
 
-**Your playlists, carried across.** Arion copies playlists between Spotify and YouTube Music, in both directions, on a server you run. It adds the songs it is sure of and asks you about the rest.
+**Your playlists, carried across.** Arion keeps your Spotify and YouTube Music playlists in step. Pick a direction, see what would change, and let it run. It adds the songs it is sure of and asks you about the rest.
 
 ### [Open the live demo →](https://naveenchander30.github.io/Arion/)
 
-Every screen, on made-up data, in your browser. No account needed.
+The full app on a sample library, in your browser. No account needed.
 
 [![CI](https://github.com/naveenchander30/Arion/actions/workflows/ci.yml/badge.svg)](https://github.com/naveenchander30/Arion/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-Built with Python, Flask, Celery, PostgreSQL, Redis, React and Docker.
+![Overview: songs carried across, songs waiting for you, and recent syncs](docs/screenshots/dashboard.png)
 
-## The hard part is knowing when it is wrong
+## What you can do with it
 
-Spotify and YouTube Music do not share song IDs, so every song has to be found again by name. Search for a live recording and the studio version comes back, with the same title and the same artist. A tool that takes the first result fills your playlist with the wrong songs and never tells you.
+- **Sync your whole library in either direction.** Arion goes through every playlist, creates the ones that are missing and fills in the songs that are not there yet.
+- **Preview first.** See which songs would be added, playlist by playlist, before anything changes.
+- **Follow it live.** Watch each song as it is matched, and cancel at any point. What was already added stays, and the next sync picks up the rest.
+- **Settle the close calls.** Songs Arion is unsure about wait in a review queue with the closest results. Choose one, paste a link or leave the song out, and your answer is remembered.
+- **Put it on a schedule.** Hourly, daily or weekly, in the background.
+- **Host it for yourself or for others.** Run it privately on your own computer, or turn on accounts with password, Google or GitHub sign-in.
 
-Arion scores every candidate, and adds one on its own only at **86% or higher**. Anything less waits in a review queue, with the reason next to it:
-
-![Review queue: a live recording, its closest results, and what speaks against each](docs/screenshots/review.png)
-
-| Overview | A sync in flight |
+| A sync in flight | The review queue |
 |---|---|
-| ![Overview: totals and recent syncs](docs/screenshots/dashboard.png) | ![Sync screen with a sync running](docs/screenshots/sync-panel.png) |
+| ![Sync screen: a dolphin crosses from Spotify to YouTube Music as songs are added](docs/screenshots/sync-panel.png) | ![Review queue: a live recording, its closest results, and the reason each is in doubt](docs/screenshots/review.png) |
 
-## What it does
+## How it finds the right song
 
-- **Repeats safely.** Each run compares both sides and adds only what is missing. If a sync is cancelled or crashes, start it again and it finishes the job. It never removes a song.
-- **Previews.** See what a sync would add, playlist by playlist, before anything changes.
-- **Remembers your answers.** Pick a candidate, paste a link or leave the song out. Later syncs respect it.
-- **Runs on a schedule**, from hourly to weekly, in a background worker you can watch and cancel.
+The same title can be a studio recording, a live take, a remix or somebody's cover. Arion's job is to tell them apart.
 
-## How it works
+1. **Look at what it knows.** Songs matched in an earlier sync, or already in the playlist, need no search.
+2. **Search.** By recording code (ISRC), by title and artist, and by album.
+3. **Score each result** on title (50%), artist (35%) and length (15%). Labels such as "Live", "Remix" or "feat." are read out of the title first, and compared separately.
+4. **Hold back what does not fit.** A different version can score 60% at most. A different artist, or a length more than 10 seconds off, stops at 84%.
+5. **Compare the covers** when a result with nothing against it falls just short.
+6. **Add it at 86% or higher.** Anything lower goes to your review queue, with the reason next to it.
+
+The rules are checked against 62 labelled cases on every push, and the build fails if a single wrong song would be added.
+
+## How it is built
 
 ```mermaid
-flowchart LR
-    B[React app] --> A[Flask API]
-    A --> P[(PostgreSQL)]
-    A --> R[(Redis queue)]
-    R --> W[Celery worker<br>and scheduler]
+flowchart TB
+    B["React app"] --> A["Flask API"]
+    A --> P[("PostgreSQL<br>library links, reviews, schedules")]
+    A --> R[("Redis<br>job queue, rate limits")]
+    R --> W["Celery worker and scheduler"]
     W --> P
-    W --> S[Spotify]
-    W --> Y[YouTube Music]
+    W --> S["Spotify and YouTube Music"]
 ```
 
-### Matching
-
-A candidate is scored on title (50%), artist (35%) and length (15%), after version labels and featured artists have been read out of the title. It is added without asking at 86% or more. Some findings cap the score, whatever the rest says:
-
-| Finding | Highest possible score |
+| Part | Built with |
 |---|---|
-| One side is a live take, remix, acoustic version, cover… and the other is not | 60% |
-| Title or artist similarity under 85%, or lengths more than 10 s apart | 84% |
+| Web app | React, Vite, Tailwind CSS |
+| API | Python, Flask, SQLAlchemy |
+| Background work | Celery, Redis |
+| Data | PostgreSQL, with Alembic migrations |
+| Shipping | Docker Compose, GitHub Actions, GitHub Pages for the demo |
 
-If nothing speaks against a candidate and it still scores between 78% and 86%, the two album covers are compared with a perceptual hash.
+A few decisions that shape it:
 
-`python -m backend.benchmark` runs the matcher over 62 labelled cases and runs in CI. It fails if any wrong track would be added.
-
-| Matcher | Right track added | Rightly asked | Wrong track added | Asked needlessly |
-|---|---|---|---|---|
-| Before the rewrite | 28 | 17 | **13** | 4 |
-| Now | 33 | 29 | **0** | 0 |
-
-Read these numbers for what they are: a regression set. The cases are invented songs that reproduce known kinds of mismatch, written alongside the matcher and used to tune it. They do not say how accurate it is on your library.
-
-### Design decisions
-
-- **Repeatable instead of resumable.** An earlier version saved checkpoints. Comparing both sides first makes them unnecessary: starting again is the resume.
-- **One sync per user, enforced by the database.** A partial unique index makes a double click or an overlapping schedule harmless, even across several web processes.
-- **Dead workers are noticed.** A running sync writes a heartbeat. One that has gone silent is closed, so it cannot block the next.
-- **Schedules live in PostgreSQL.** Celery beat only asks once a minute what is due, so a restart loses nothing.
-- **Redis is allowed to fail.** Starting a sync then gives a clear error and leaves no stuck job behind; rate limits fall back to counting per process.
+- **Every sync can be run again.** It compares both sides first and adds only the difference, so running it twice changes nothing and an interrupted sync finishes on the next run. It never removes a song.
+- **The database allows one sync per user at a time.** A partial unique index makes a double click or an overlapping schedule harmless, even with several web processes.
+- **Workers send a heartbeat.** If one dies, its sync is closed and the next can start.
+- **Schedules live in PostgreSQL**, so they survive a restart.
+- **Rate limits are shared.** All workers count their calls together in Redis, so they stay within the limit as a group.
+- **Sign-ins are encrypted** before they are stored. The master password can come from HashiCorp Vault.
 
 ## Run it
 
@@ -89,32 +84,25 @@ cp .env.example .env   # then set SECRET_KEY and MASTER_PASSWORD, and your Spoti
 docker compose up --build
 ```
 
-Open http://127.0.0.1:5001 (Spotify does not accept `localhost`). [SETUP.md](SETUP.md) covers connecting YouTube Music, running without Docker and deploying.
+Open http://127.0.0.1:5001 and follow the three setup steps on screen. YouTube Music connects through your signed-in browser session; [SETUP.md](SETUP.md) shows how, and covers deploying and [what to know before you start](SETUP.md#good-to-know).
 
-## Tests
+## Develop it
 
-| What | How |
-|---|---|
-| Backend: sync engine, API, access rules, migrations on SQLite and PostgreSQL | `python -m pytest backend/tests` |
-| Matcher benchmark | `python -m backend.benchmark` |
-| Frontend units and components | `cd frontend && npx vitest run` |
-| Browser flows (stubbed API and demo mode) | `cd frontend && npm run dev`, then `npm run test:e2e` |
+```bash
+python -m pytest backend/tests          # sync engine, API, access rules, migrations
+python -m backend.benchmark             # the matcher's labelled cases
+cd frontend
+npx vitest run                          # components and screens
+npm run dev                             # then, in a second terminal:
+npm run test:e2e                        # whole flows in a browser
+```
 
-CI runs all of them, checks dependencies for known vulnerabilities, and starts the whole Docker stack from nothing. The music services are replaced by fakes in every test.
+GitHub Actions runs all of these on every pull request, with stand-ins for the two music services, and starts the full Docker stack from nothing. [CONTRIBUTING.md](CONTRIBUTING.md) has the details.
 
-## Limitations
+## The name
 
-- **It has not been tried on live accounts yet.** Every test replaces Spotify and YouTube Music with fakes. Start with a preview and a small playlist.
-- **YouTube Music access is unofficial.** There is no public API, so Arion uses [ytmusicapi](https://github.com/sigma67/ytmusicapi) with the session of your signed-in browser. It can break when YouTube changes something, and may not be covered by YouTube's terms.
-- **That session is powerful.** It gives full access to your Google account. Arion encrypts it, but whoever runs the server can use it. Hosted mode therefore refuses it unless the operator turns it on.
-- **Spotify limits developer apps** to a few users that you invite, so a public server cannot serve everyone with one app. Users can enter their own keys.
-- **A self-hosted server has no sign-in.** Anyone who can reach the port can use it, so Docker Compose opens it to your own computer only.
-- **Order is not kept in step**, and removals are not copied.
-- **Hosted sessions** last seven days, are kept in the browser's local storage and cannot be revoked one by one.
-- **Changing `MASTER_PASSWORD`** makes saved sign-ins unreadable; you connect the services again.
+In Herodotus, Arion is a musician forced to leap into the sea, and carried safely to shore by a dolphin.
 
-## Contributing
+---
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). The name comes from Herodotus: Arion was a musician whom a dolphin carried safely across the sea.
-
-Licensed under the [GNU GPLv3](LICENSE). Not affiliated with Spotify or YouTube.
+[GPL-3.0](LICENSE). Not affiliated with Spotify or YouTube.

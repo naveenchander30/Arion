@@ -2,6 +2,7 @@
 
 - [On your own computer](#on-your-own-computer)
 - [Connect your accounts](#connect-your-accounts)
+- [Good to know](#good-to-know)
 - [Settings](#settings)
 - [Without Docker](#without-docker)
 - [Deploy it](#deploy-it)
@@ -39,6 +40,15 @@ This starts the web app, the background worker, PostgreSQL and Redis. Migrations
 Arion keeps only the headers it needs, encrypted. They work until you sign out of that browser session. To have a session you will not sign out of by accident, do this in a private window and close the window without signing out.
 
 Try **Preview** before your first sync. It changes nothing.
+
+## Good to know
+
+- **Start small.** Arion is tested against stand-ins for the two services and has not yet been run on live accounts. Preview first, and try a small playlist.
+- **YouTube Music access is unofficial.** Arion uses [ytmusicapi](https://github.com/sigma67/ytmusicapi). It can break when YouTube changes something, and may not be covered by YouTube's terms.
+- **Whoever runs the server can use the saved sign-ins**, even though they are encrypted. A self-hosted server has no sign-in of its own, so Docker Compose opens it to your own computer only.
+- **Spotify limits a developer app** to a few users that you invite. Others can enter their own keys on the Settings page.
+- **Syncs only add.** Removing or reordering songs on one side does not change the other.
+- **In hosted mode**, sessions last seven days, are kept in the browser's local storage and cannot be revoked one by one.
 
 ## Settings
 
