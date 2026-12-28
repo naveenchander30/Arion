@@ -1,0 +1,37 @@
+# Render blueprint: the whole app in one container, in hosted mode (visitors make accounts).
+# Read "Deploy it" in SETUP.md first.
+services:
+  - type: web
+    name: musync
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/ready
+    envVars:
+      - key: HOSTED_MODE
+        value: "true"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: MASTER_PASSWORD
+        generateValue: true
+      - key: WEB_WORKERS
+        value: "1"
+      - key: SYNC_WORKERS
+        value: "1"
+      - key: DATABASE_URL
+        sync: false
+      - key: AUTH_BASE_URL
+        sync: false
+      - key: SPOTIFY_CLIENT_ID
+        sync: false
+      - key: SPOTIFY_CLIENT_SECRET
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: musync-redis
+          property: connectionString
+  - type: keyvalue
+    name: musync-redis
+    plan: free
+    ipAllowList: []
+    maxmemoryPolicy: noeviction
