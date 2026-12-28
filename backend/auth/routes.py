@@ -169,6 +169,15 @@ def _signed_in(user: User):
         {'token': _session_token(user), 'user_id': user.id, 'username': user.username})))
 
 
+@auth_bp.route('/login/providers', methods=['GET'])
+def login_providers():
+    """Which identity providers this server has keys for, so the sign-in page offers only those."""
+    return jsonify({
+        "google": bool(HOSTED_MODE and GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET),
+        "github": bool(HOSTED_MODE and GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET),
+    })
+
+
 @auth_bp.route('/login/google', methods=['GET'])
 def google_login_saas():
     """Initiate SaaS Google Login flow"""
@@ -304,7 +313,7 @@ def github_callback_saas():
         "https://api.github.com/user",
         headers={
             "Authorization": f"token {access_token}",
-            "User-Agent": "MuSync-App"
+            "User-Agent": "Arion-App"
         },
         timeout=30
     )
@@ -321,7 +330,7 @@ def github_callback_saas():
             "https://api.github.com/user/emails",
             headers={
                 "Authorization": f"token {access_token}",
-                "User-Agent": "MuSync-App"
+                "User-Agent": "Arion-App"
             },
             timeout=30
         )

@@ -193,3 +193,19 @@ def test_processes_share_the_count_through_redis():
     assert 0 < one.redis.ttl(one._key('shared')) <= throttle.WINDOW_SECONDS
     other.reset('shared')
     assert not one.is_blocked('shared')
+
+
+@pytest.mark.parametrize('hosted, github_secret, expected', [
+    (True, 'secret', {'google': False, 'github': True}),
+    (True, '', {'google': False, 'github': False}),
+    (False, 'secret', {'google': False, 'github': False}),
+])
+def test_sign_in_offers_only_configured_providers(client, monkeypatch, hosted, github_secret, expected):
+    for name, value in {
+        'HOSTED_MODE': hosted, 'GOOGLE_OAUTH_CLIENT_ID': '', 'GOOGLE_OAUTH_CLIENT_SECRET': '',
+        'GITHUB_CLIENT_ID': 'id', 'GITHUB_CLIENT_SECRET': github_secret,
+    }.items():
+        monkeypatch.setattr(f'backend.auth.routes.{name}', value)
+    response = client.get('/auth/login/providers')
+    assert response.status_code == 200
+    assert response.get_json() == expected
